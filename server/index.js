@@ -1,0 +1,376 @@
+// Horanimals 25 server: stores the lists, votes and photos in Postgres and
+// handles family logins. The website (on Vercel) talks to this over /api.
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const express = require("express");
+const cors = require("cors");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const { Pool } = require("pg");
+
+const PORT = process.env.PORT || 3000;
+const COLLECTIONS = ["categories", "entries", "votes", "photos"];
+const TOKEN_DAYS = 60;
+
+if (!process.env.DATABASE_URL) {
+  console.error("DATABASE_URL is not set. On Railway, add it as a variable that points at your Postgres database.");
+  process.exit(1);
+}
+
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.PGSSL === "true" ? { rejectUnauthorized: false } : undefined
+});
+
+let JWT_SECRET = null;
+
+function slug(s) {
+  return String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+/* ---------------------------- database setup ---------------------------- */
+
+async function setup() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id SERIAL PRIMARY KEY,
+      username TEXT NOT NULL UNIQUE,
+      display_name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      is_admin BOOLEAN NOT NULL DEFAULT FALSE,
+      token_version INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+    CREATE TABLE IF NOT EXISTS docs (
+      collection TEXT NOT NULL,
+      id TEXT NOT NULL,
+      data JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (collection, id)
+    );
+    CREATE TABLE IF NOT EXISTS revs (
+      collection TEXT PRIMARY KEY,
+      rev BIGINT NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+  `);
+
+  // The secret that signs login tokens lives in the database, so nobody has to set it by hand.
+  const fromEnv = process.env.JWT_SECRET;
+  if (fromEnv) {
+    JWT_SECRET = fromEnv;
+  } else {
+    await pool.query(
+      "INSERT INTO settings (key, value) VALUES ('jwt_secret', $1) ON CONFLICT (key) DO NOTHING",
+      [crypto.randomBytes(48).toString("hex")]
+    );
+    const r = await pool.query("SELECT value FROM settings WHERE key = 'jwt_secret'");
+    JWT_SECRET = r.rows[0].value;
+  }
+
+  // First boot: copy in the lists that were on the claude.ai version of the site.
+  const seeded = await pool.query("SELECT value FROM settings WHERE key = 'seeded'");
+  if (!seeded.rows.length) {
+    const file = path.join(__dirname, "seed", "seed.json");
+    if (fs.existsSync(file)) {
+      const seed = JSON.parse(fs.readFileSync(file, "utf8"));
+      let n = 0;
+      for (const c of COLLECTIONS) {
+        for (const [id, data] of Object.entries(seed[c] || {})) {
+          await pool.query(
+            "INSERT INTO docs (collection, id, data) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+            [c, id, data]
+          );
+          n++;
+        }
+        await bump(c);
+      }
+      console.log("Copied in " + n + " saved items from the original site.");
+    }
+    await pool.query("INSERT INTO settings (key, value) VALUES ('seeded', 'yes') ON CONFLICT DO NOTHING");
+  }
+}
+
+async function bump(collection) {
+  const r = await pool.query(
+    "INSERT INTO revs (collection, rev) VALUES ($1, 1) ON CONFLICT (collection) DO UPDATE SET rev = revs.rev + 1 RETURNING rev",
+    [collection]
+  );
+  return Number(r.rows[0].rev);
+}
+
+async function revOf(collection) {
+  const r = await pool.query("SELECT rev FROM revs WHERE collection = $1", [collection]);
+  return r.rows.length ? Number(r.rows[0].rev) : 0;
+}
+
+/* --------------------------------- app ---------------------------------- */
+
+const app = express();
+app.set("trust proxy", 1);
+
+const allowed = (process.env.ALLOWED_ORIGINS || "*").split(",").map((s) => s.trim()).filter(Boolean);
+app.use(cors({
+  origin: allowed.includes("*") ? true : allowed,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+  allowedHeaders: ["Content-Type", "Authorization"]
+}));
+app.use(express.json({ limit: "15mb" }));
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+
+function publicUser(u) {
+  return { id: u.id, username: u.username, displayName: u.display_name, isAdmin: u.is_admin };
+}
+
+function signToken(u) {
+  return jwt.sign({ sub: u.id, v: u.token_version }, JWT_SECRET, { expiresIn: TOKEN_DAYS + "d" });
+}
+
+const auth = wrap(async (req, res, next) => {
+  const h = req.get("authorization") || "";
+  const token = h.startsWith("Bearer ") ? h.slice(7) : "";
+  if (!token) return res.status(401).json({ error: "Please sign in." });
+  let payload;
+  try { payload = jwt.verify(token, JWT_SECRET); } catch (e) {
+    return res.status(401).json({ error: "Your sign-in has expired. Please sign in again." });
+  }
+  const r = await pool.query("SELECT * FROM users WHERE id = $1", [payload.sub]);
+  const u = r.rows[0];
+  if (!u || u.token_version !== payload.v) return res.status(401).json({ error: "Please sign in again." });
+  req.user = u;
+  next();
+});
+
+function adminOnly(req, res, next) {
+  if (!req.user.is_admin) return res.status(403).json({ error: "Only the site admin can do that." });
+  next();
+}
+
+function checkPassword(pw) {
+  if (typeof pw !== "string" || pw.length < 8) return "Passwords need at least 8 characters.";
+  if (pw.length > 200) return "That password is too long.";
+  return null;
+}
+function cleanUsername(s) { return String(s || "").toLowerCase().trim(); }
+function checkUsername(s) {
+  if (!/^[a-z0-9._-]{2,32}$/.test(s)) return "Usernames can use letters, numbers, dots and dashes (2 to 32 characters).";
+  return null;
+}
+function cleanName(s) { return String(s || "").trim().slice(0, 40); }
+
+// Slow down password guessing: 10 wrong tries per address every 15 minutes.
+const fails = new Map();
+function tooManyFails(ip) {
+  const f = fails.get(ip);
+  if (!f) return false;
+  if (Date.now() - f.first > 15 * 60 * 1000) { fails.delete(ip); return false; }
+  return f.count >= 10;
+}
+function noteFail(ip) {
+  const f = fails.get(ip);
+  if (!f || Date.now() - f.first > 15 * 60 * 1000) fails.set(ip, { first: Date.now(), count: 1 });
+  else f.count++;
+}
+
+app.get("/", (req, res) => res.type("text").send("Horanimals 25 server is running."));
+app.get("/api/health", (req, res) => res.json({ ok: true }));
+
+/* ------------------------------ sign in ------------------------------- */
+
+app.get("/api/auth/status", wrap(async (req, res) => {
+  const r = await pool.query("SELECT COUNT(*)::int AS n FROM users");
+  res.json({ needsSetup: r.rows[0].n === 0 });
+}));
+
+// Only works while there are no accounts at all: makes the first (admin) account.
+app.post("/api/auth/setup", wrap(async (req, res) => {
+  const username = cleanUsername(req.body.username);
+  const displayName = cleanName(req.body.displayName);
+  const password = req.body.password;
+  const err = checkUsername(username) || (!displayName && "Please add your name.") || checkPassword(password);
+  if (err) return res.status(400).json({ error: err });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE users IN EXCLUSIVE MODE");
+    const c = await client.query("SELECT COUNT(*)::int AS n FROM users");
+    if (c.rows[0].n > 0) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "The site is already set up. Please sign in." });
+    }
+    const hash = await bcrypt.hash(password, 10);
+    const r = await client.query(
+      "INSERT INTO users (username, display_name, password_hash, is_admin) VALUES ($1, $2, $3, TRUE) RETURNING *",
+      [username, displayName, hash]
+    );
+    await client.query("COMMIT");
+    res.json({ token: signToken(r.rows[0]), user: publicUser(r.rows[0]) });
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}));
+
+app.post("/api/auth/login", wrap(async (req, res) => {
+  const ip = req.ip;
+  if (tooManyFails(ip)) return res.status(429).json({ error: "Too many wrong tries. Please wait 15 minutes." });
+  const username = cleanUsername(req.body.username);
+  const r = await pool.query("SELECT * FROM users WHERE username = $1", [username]);
+  const u = r.rows[0];
+  const ok = u && typeof req.body.password === "string" && await bcrypt.compare(req.body.password, u.password_hash);
+  if (!ok) {
+    noteFail(ip);
+    return res.status(401).json({ error: "That username and password don't match." });
+  }
+  fails.delete(ip);
+  res.json({ token: signToken(u), user: publicUser(u) });
+}));
+
+app.get("/api/auth/me", auth, (req, res) => res.json({ user: publicUser(req.user) }));
+
+app.post("/api/auth/password", auth, wrap(async (req, res) => {
+  const ok = await bcrypt.compare(String(req.body.current || ""), req.user.password_hash);
+  if (!ok) return res.status(400).json({ error: "Your current password isn't right." });
+  const err = checkPassword(req.body.next);
+  if (err) return res.status(400).json({ error: err });
+  const hash = await bcrypt.hash(req.body.next, 10);
+  const r = await pool.query(
+    "UPDATE users SET password_hash = $1, token_version = token_version + 1 WHERE id = $2 RETURNING *",
+    [hash, req.user.id]
+  );
+  res.json({ token: signToken(r.rows[0]), user: publicUser(r.rows[0]) });
+}));
+
+/* --------------------------- family accounts --------------------------- */
+
+app.get("/api/family", auth, wrap(async (req, res) => {
+  const r = await pool.query("SELECT * FROM users ORDER BY created_at, id");
+  res.json({ users: r.rows.map(publicUser) });
+}));
+
+app.post("/api/users", auth, adminOnly, wrap(async (req, res) => {
+  const username = cleanUsername(req.body.username);
+  const displayName = cleanName(req.body.displayName);
+  const err = checkUsername(username) || (!displayName && "Please add their name.") || checkPassword(req.body.password);
+  if (err) return res.status(400).json({ error: err });
+  const hash = await bcrypt.hash(req.body.password, 10);
+  try {
+    const r = await pool.query(
+      "INSERT INTO users (username, display_name, password_hash, is_admin) VALUES ($1, $2, $3, $4) RETURNING *",
+      [username, displayName, hash, !!req.body.isAdmin]
+    );
+    res.json({ user: publicUser(r.rows[0]) });
+  } catch (e) {
+    if (e.code === "23505") return res.status(409).json({ error: "Someone already has that username." });
+    throw e;
+  }
+}));
+
+app.post("/api/users/:id/password", auth, adminOnly, wrap(async (req, res) => {
+  const err = checkPassword(req.body.password);
+  if (err) return res.status(400).json({ error: err });
+  const hash = await bcrypt.hash(req.body.password, 10);
+  const r = await pool.query(
+    "UPDATE users SET password_hash = $1, token_version = token_version + 1 WHERE id = $2 RETURNING *",
+    [hash, req.params.id]
+  );
+  if (!r.rows.length) return res.status(404).json({ error: "No such account." });
+  res.json({ user: publicUser(r.rows[0]) });
+}));
+
+app.delete("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
+  if (String(req.user.id) === String(req.params.id)) return res.status(400).json({ error: "You can't remove your own account." });
+  await pool.query("DELETE FROM users WHERE id = $1", [req.params.id]);
+  res.json({ ok: true });
+}));
+
+/* -------------------------------- data --------------------------------- */
+
+function collectionParam(req, res) {
+  const c = req.params.collection;
+  if (!COLLECTIONS.includes(c)) { res.status(404).json({ error: "Unknown collection." }); return null; }
+  return c;
+}
+function docIdParam(req, res) {
+  const id = req.params.id;
+  if (!/^[A-Za-z0-9_.~:@+-]{1,200}$/.test(id)) { res.status(400).json({ error: "Bad id." }); return null; }
+  return id;
+}
+function isPlainObject(x) { return x && typeof x === "object" && !Array.isArray(x); }
+
+// Each person can only change their own ballot (the admin can change any).
+function canWrite(req, collection, id) {
+  if (collection !== "votes") return true;
+  return req.user.is_admin || id === slug(req.user.display_name);
+}
+
+// Whole collection. Pass ?rev=N and it answers {unchanged:true} if nothing changed since.
+app.get("/api/data/:collection", auth, wrap(async (req, res) => {
+  const c = collectionParam(req, res); if (!c) return;
+  if (c === "photos") return res.status(400).json({ error: "Load photos one at a time." });
+  const rev = await revOf(c);
+  if (req.query.rev !== undefined && Number(req.query.rev) === rev) return res.json({ unchanged: true, rev });
+  const r = await pool.query("SELECT id, data FROM docs WHERE collection = $1", [c]);
+  res.json({ rev, docs: r.rows });
+}));
+
+app.get("/api/data/:collection/:id", auth, wrap(async (req, res) => {
+  const c = collectionParam(req, res); if (!c) return;
+  const id = docIdParam(req, res); if (!id) return;
+  const r = await pool.query("SELECT id, data FROM docs WHERE collection = $1 AND id = $2", [c, id]);
+  if (!r.rows.length) return res.status(404).json({ error: "Not found." });
+  res.json(r.rows[0]);
+}));
+
+app.put("/api/data/:collection/:id", auth, wrap(async (req, res) => {
+  const c = collectionParam(req, res); if (!c) return;
+  const id = docIdParam(req, res); if (!id) return;
+  if (!isPlainObject(req.body)) return res.status(400).json({ error: "Expected an object." });
+  if (!canWrite(req, c, id)) return res.status(403).json({ error: "You can only change your own points." });
+  await pool.query(
+    `INSERT INTO docs (collection, id, data, updated_at) VALUES ($1, $2, $3, now())
+     ON CONFLICT (collection, id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+    [c, id, req.body]
+  );
+  res.json({ ok: true, rev: await bump(c) });
+}));
+
+app.patch("/api/data/:collection/:id", auth, wrap(async (req, res) => {
+  const c = collectionParam(req, res); if (!c) return;
+  const id = docIdParam(req, res); if (!id) return;
+  if (!isPlainObject(req.body)) return res.status(400).json({ error: "Expected an object." });
+  if (!canWrite(req, c, id)) return res.status(403).json({ error: "You can only change your own points." });
+  const r = await pool.query(
+    "UPDATE docs SET data = data || $3::jsonb, updated_at = now() WHERE collection = $1 AND id = $2",
+    [c, id, JSON.stringify(req.body)]
+  );
+  if (!r.rowCount) return res.status(404).json({ error: "Not found." });
+  res.json({ ok: true, rev: await bump(c) });
+}));
+
+app.delete("/api/data/:collection/:id", auth, wrap(async (req, res) => {
+  const c = collectionParam(req, res); if (!c) return;
+  const id = docIdParam(req, res); if (!id) return;
+  if (!canWrite(req, c, id)) return res.status(403).json({ error: "You can only change your own points." });
+  await pool.query("DELETE FROM docs WHERE collection = $1 AND id = $2", [c, id]);
+  res.json({ ok: true, rev: await bump(c) });
+}));
+
+app.use((err, req, res, next) => {
+  if (err && err.type === "entity.too.large") return res.status(413).json({ error: "That's too big to save." });
+  console.error(err);
+  res.status(500).json({ error: "Something went wrong on the server." });
+});
+
+setup()
+  .then(() => app.listen(PORT, () => console.log("Horanimals 25 server listening on port " + PORT)))
+  .catch((e) => { console.error("Could not start:", e); process.exit(1); });
