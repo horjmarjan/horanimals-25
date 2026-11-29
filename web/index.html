@@ -1941,8 +1941,9 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
   }
 
   // Fetches a Commons photo through the server and returns it as a File for processImage.
-  function fetchCommonsPhoto(file) {
-    return fetch(API + "/api/places/image?file=" + encodeURIComponent(file), { headers: { Authorization: "Bearer " + token } })
+  function fetchCommonsPhoto(found) {
+    var q = found.google ? "url=" + encodeURIComponent(found.url) : "file=" + encodeURIComponent(found.file);
+    return fetch(API + "/api/places/image?" + q, { headers: { Authorization: "Bearer " + token } })
       .then(function (r) {
         if (!r.ok) throw new Error("photo");
         return r.blob();
@@ -2021,14 +2022,15 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     function findPhotos(p) {
       photoBox.textContent = "";
       photoBox.appendChild(el("p", { class: "finder-note", text: "Looking for photos…" }));
-      var qs = new URLSearchParams({ name: p.name || "", where: p.where || "", lat: p.lat, lon: p.lon, wikidata: p.wikidata || "", kind: cat.kind });
+      var qs = new URLSearchParams({ name: p.name || "", where: p.where || "", lat: p.lat, lon: p.lon, wikidata: p.wikidata || "", kind: cat.kind, googleId: p.googleId || "" });
       api("GET", "/api/places/photos?" + qs.toString()).then(function (j) {
         photoBox.textContent = "";
+        if (j.website && hooks.website) hooks.website(j.website);
         if (!j.photos.length) {
           photoBox.appendChild(el("p", { class: "finder-note", text: "No free photos turned up for this one. You can still add your own below." }));
           return;
         }
-        photoBox.appendChild(el("p", { class: "finder-note", text: "Free photos we found. Tap any to add them (they'll be credited):" }));
+        photoBox.appendChild(el("p", { class: "finder-note", text: j.source === "google" ? "Photos from Google Maps. Tap any to add them (they'll be credited):" : "Free photos we found. Tap any to add them (they'll be credited):" }));
         var grid = el("div", { class: "finder-grid" });
         j.photos.forEach(function (ph) {
           var b = el("button", { type: "button", class: "finder-pic", title: ph.caption ? ph.caption + " — " + ph.credit : ph.credit, "aria-pressed": "false" }, [
@@ -2138,6 +2140,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       paintSpot();
       finder = placeFinder(cat, entry, {
         title: function () { return titleIn.value.trim(); },
+        website: function (w) { if (!linkIn.value.trim()) linkIn.value = w; },
         pick: function (p) {
           if (!titleIn.value.trim()) titleIn.value = p.name;
           addrIn.value = p.address || "";
@@ -2155,7 +2158,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
           var ph = { id: id(), existing: false, thumb: null, full: null, pending: true };
           draftPhotos.push(ph);
           paintStrip();
-          fetchCommonsPhoto(found.file).then(processImage).then(function (out) {
+          fetchCommonsPhoto(found).then(processImage).then(function (out) {
             ph.full = out.full; ph.thumb = out.thumb; ph.pending = false;
             credits[ph.id] = { credit: found.credit, page: found.page };
             paintStrip();

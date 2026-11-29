@@ -60,6 +60,12 @@ These use free services that need no account, key or card:
 
 Famous places and travel destinations usually have plenty of photos. Small local restaurants often have few or none, so you may still want to add your own.
 
+### Google Places (optional, better restaurant search and photos)
+
+If the Railway variable `GOOGLE_PLACES_KEY` is set, **Look it up** uses Google first: better restaurant matches, the website, and real photos from Google Maps (each credited). If Google fails or the key is missing, the free finders above take over. The key stays on the server.
+
+Set-up in short: make a Google Cloud project, turn on billing, enable **Places API (New)**, create an API key restricted to that API, and add it to Railway as `GOOGLE_PLACES_KEY`. Add a budget alert in Billing so any charges show up early.
+
 ## Server settings (Railway variables)
 
 | Name | Needed? | What it does |
@@ -67,6 +73,7 @@ Famous places and travel destinations usually have plenty of photos. Small local
 | `DATABASE_URL` | Yes | Where the Postgres database is |
 | `ALLOWED_ORIGINS` | No | Which website addresses may use the server (comma separated). Default: any |
 | `JWT_SECRET` | No | Signs sign-in tokens. If unset, one is made and kept in the database |
+| `GOOGLE_PLACES_KEY` | No | Turns on Google Places search and photos |
 | `PGSSL` | No | Set to `true` only if your database needs SSL from outside Railway |
 
 On its first start the server copies in the lists, votes and photo from the original claude.ai version of the site (`server/seed/seed.json`).

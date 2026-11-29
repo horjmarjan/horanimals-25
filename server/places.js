@@ -5,6 +5,7 @@
 "use strict";
 
 const express = require("express");
+const google = require("./google");
 
 const NOMINATIM = process.env.NOMINATIM_URL || "https://nominatim.openstreetmap.org";
 const COMMONS_API = process.env.COMMONS_API || "https://commons.wikimedia.org/w/api.php";
@@ -129,6 +130,15 @@ function distKm(a, lat, lon) {
 // Finds restaurants (kind "place") or destinations (kind "trip"), nearest to `near` first when given.
 async function searchPlaces(rawQ, opts) {
   const kind = opts.kind === "trip" ? "trip" : "place";
+  if (google.enabled()) {
+    try {
+      const g = await google.search(rawQ, opts);
+      if (kind === "place") g.sort((a, b) => Number(b.isFood) - Number(a.isFood));
+      if (g.length) return g;
+    } catch (e) {
+      console.error("Google search failed, using the free finders:", e.message);
+    }
+  }
   const q = cleanQuery(rawQ, kind);
   const near = { lat: opts.lat, lon: opts.lon };
   const jobs = [
@@ -268,6 +278,9 @@ module.exports = function placesRouter(auth, wrap) {
       catch (e) { return { service: name, ok: false, error: (e && e.message) || String(e), ms: Date.now() - t }; }
     }
     const checks = await Promise.all([
+      google.enabled()
+        ? probe("Google Places", async () => (await google.search("Eiffel Tower", {})).length)
+        : Promise.resolve({ service: "Google Places", ok: false, error: "not set up (no GOOGLE_PLACES_KEY variable)" }),
       probe("OpenStreetMap address finder", async () => (await searchNominatim("Eiffel Tower")).length),
       probe("Photon address finder", async () => (await searchPhoton("Eiffel Tower")).length),
       probe("Wikimedia photos", async () => (await commonsQuery({ generator: "search", gsrnamespace: "6", gsrsearch: "Eiffel Tower", gsrlimit: "2" })).length)
@@ -304,6 +317,15 @@ module.exports = function placesRouter(auth, wrap) {
       wikidata: /^Q\d+$/.test(String(req.query.wikidata || "")) ? String(req.query.wikidata) : "",
       kind: req.query.kind === "trip" ? "trip" : "place"
     };
+    const googleId = /^[A-Za-z0-9_-]{10,300}$/.test(String(req.query.googleId || "")) ? String(req.query.googleId) : "";
+    if (googleId && google.enabled()) {
+      try {
+        const d = await cached("g:" + googleId, 30 * 60 * 1000, () => google.details(googleId));
+        if (d.photos.length) return res.json({ photos: d.photos, website: d.website, source: "google" });
+      } catch (e) {
+        console.error("Google details failed:", e.message);
+      }
+    }
     try {
       const key = "p:" + JSON.stringify(args);
       const photos = await cached(key, 6 * 3600 * 1000, () => findPhotos(args));
@@ -316,9 +338,18 @@ module.exports = function placesRouter(auth, wrap) {
 
   // Fetches one Wikimedia Commons photo so the site can shrink and save it like any other photo.
   r.get("/image", auth, wrap(async (req, res) => {
-    const file = String(req.query.file || "").replace(/^File:/, "").trim();
-    if (!file || file.length > 250) return res.status(400).json({ error: "Bad file." });
-    const url = FILEPATH + encodeURIComponent(file.replace(/ /g, "_")) + "?width=1600";
+    let url;
+    const direct = String(req.query.url || "");
+    if (direct) {
+      let u;
+      try { u = new URL(direct); } catch (e) { return res.status(400).json({ error: "Bad photo address." }); }
+      if (u.protocol !== "https:" || !/(^|\.)googleusercontent\.com$/.test(u.hostname)) return res.status(400).json({ error: "Bad photo address." });
+      url = u.toString();
+    } else {
+      const file = String(req.query.file || "").replace(/^File:/, "").trim();
+      if (!file || file.length > 250) return res.status(400).json({ error: "Bad file." });
+      url = FILEPATH + encodeURIComponent(file.replace(/ /g, "_")) + "?width=1600";
+    }
     let resp;
     try {
       resp = await fetch(url, { headers: { "User-Agent": USER_AGENT }, redirect: "follow", signal: AbortSignal.timeout(20000) });
@@ -328,7 +359,8 @@ module.exports = function placesRouter(auth, wrap) {
     let host = "";
     try { host = new URL(resp.url).hostname; } catch (e) { host = ""; }
     const type = resp.headers.get("content-type") || "";
-    if (!resp.ok || !/^image\/(jpeg|png|webp)/.test(type) || !IMAGE_HOSTS.includes(host)) {
+    const hostOk = IMAGE_HOSTS.includes(host) || /(^|\.)googleusercontent\.com$/.test(host);
+    if (!resp.ok || !/^image\/(jpeg|png|webp)/.test(type) || !hostOk) {
       return res.status(502).json({ error: "Couldn't fetch that photo." });
     }
     const len = Number(resp.headers.get("content-length") || 0);
