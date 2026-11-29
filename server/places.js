@@ -9,6 +9,7 @@ const express = require("express");
 const NOMINATIM = process.env.NOMINATIM_URL || "https://nominatim.openstreetmap.org";
 const COMMONS_API = process.env.COMMONS_API || "https://commons.wikimedia.org/w/api.php";
 const WIKIDATA_API = process.env.WIKIDATA_API || "https://www.wikidata.org/w/api.php";
+const PHOTON = process.env.PHOTON_URL || "https://photon.komoot.io";
 const FILEPATH = process.env.COMMONS_FILEPATH || "https://commons.wikimedia.org/wiki/Special:FilePath/";
 const IMAGE_HOSTS = (process.env.IMAGE_HOSTS || "upload.wikimedia.org,commons.wikimedia.org").split(",");
 const USER_AGENT = "Horanimals25/1.0 (private family list site; https://github.com/horjmarjan)";
@@ -67,7 +68,45 @@ function shortWhere(a) {
   return [town, region, country].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join(", ");
 }
 
+// Photon is a second free address finder, used when OpenStreetMap's own one says no
+// (it sometimes refuses requests from shared cloud servers like Railway's).
+async function searchPhoton(q) {
+  const url = PHOTON + "/api/?" + new URLSearchParams({ q, limit: "6", lang: "en" });
+  const j = await getJson(url);
+  return ((j && j.features) || []).map((f) => {
+    const p = f.properties || {};
+    const c = (f.geometry && f.geometry.coordinates) || [];
+    const a = {
+      house_number: p.housenumber, road: p.street, city: p.city || p.town || p.village || p.locality || p.district,
+      state: p.state, postcode: p.postcode, country: p.country, country_code: String(p.countrycode || "").toLowerCase(), county: p.county
+    };
+    const t = { N: "node", W: "way", R: "relation" }[p.osm_type] || "";
+    return {
+      name: p.name || [p.housenumber, p.street].filter(Boolean).join(" ") || a.city || "",
+      address: formatAddress(a),
+      where: shortWhere(a),
+      lat: num(c[1]),
+      lon: num(c[0]),
+      type: String(p.osm_value || p.type || "").replace(/_/g, " "),
+      website: "",
+      cuisine: "",
+      wikidata: "",
+      osmUrl: t && p.osm_id ? "https://www.openstreetmap.org/" + t + "/" + p.osm_id : ""
+    };
+  }).filter((p) => p.name && p.lat !== null && p.lon !== null);
+}
+
 async function searchPlaces(q) {
+  try {
+    const found = await searchNominatim(q);
+    if (found.length) return found;
+  } catch (e) {
+    console.error("Nominatim failed, trying Photon:", e.message);
+  }
+  return searchPhoton(q);
+}
+
+async function searchNominatim(q) {
   await nominatimTurn();
   const url = NOMINATIM + "/search?" + new URLSearchParams({
     q, format: "jsonv2", addressdetails: "1", extratags: "1", namedetails: "1", limit: "6"
@@ -172,6 +211,20 @@ async function findPhotos({ name, where, lat, lon, wikidata, kind }) {
 
 module.exports = function placesRouter(auth, wrap) {
   const r = express.Router();
+
+  // Open this in a browser to see whether the free lookup services answer this server.
+  r.get("/check", wrap(async (req, res) => {
+    async function probe(name, fn) {
+      const t = Date.now();
+      try { const n = await fn(); return { service: name, ok: true, results: n, ms: Date.now() - t }; }
+      catch (e) { return { service: name, ok: false, error: e.message, ms: Date.now() - t }; }
+    }
+    res.json({ checks: [
+      await probe("OpenStreetMap address finder", async () => (await searchNominatim("Eiffel Tower")).length),
+      await probe("Photon address finder", async () => (await searchPhoton("Eiffel Tower")).length),
+      await probe("Wikimedia photos", async () => (await commonsQuery({ generator: "search", gsrnamespace: "6", gsrsearch: "Eiffel Tower", gsrlimit: "2" })).length)
+    ] });
+  }));
 
   r.get("/search", auth, wrap(async (req, res) => {
     const q = String(req.query.q || "").trim().slice(0, 200);
