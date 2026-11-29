@@ -352,6 +352,47 @@ footer.foot{border-top:1px solid var(--rule);padding:22px 0 40px;color:var(--ink
   nav.cats{margin-left:0;order:3;width:100%}
 }
 
+
+/* ---------- places: finder, map, credits ---------- */
+.finder{display:flex;flex-direction:column;gap:8px;background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:12px}
+.finder-row{display:flex;gap:8px}
+.finder-row input{flex:1;min-width:0;background:var(--surface)}
+.finder-note{margin:0;font-size:13.5px;color:var(--ink-3)}
+.finder-note:empty{display:none}
+.finder-results{display:flex;flex-direction:column;gap:6px}
+.finder-results:empty{display:none}
+.finder-hit{display:flex;flex-direction:column;gap:1px;text-align:left;background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:9px 11px;cursor:pointer}
+.finder-hit:hover{border-color:var(--pine)}
+.finder-hit b{font-size:15px}
+.finder-hit span{font-size:13px;color:var(--ink-3)}
+.finder-photos:empty{display:none}
+.finder-photos{display:flex;flex-direction:column;gap:8px}
+.finder-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.finder-pic{position:relative;padding:0;border:2px solid transparent;border-radius:8px;overflow:hidden;cursor:pointer;background:var(--surface-2);aspect-ratio:1/1}
+.finder-pic img{width:100%;height:100%;object-fit:cover;display:block}
+.finder-pic:hover{border-color:var(--ink-3)}
+.finder-pic[aria-pressed="true"]{border-color:var(--pine)}
+.finder-pic[aria-pressed="true"]::after{content:"Added";position:absolute;left:4px;bottom:4px;background:var(--pine);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px}
+.addr-box{display:flex;flex-direction:column;gap:6px}
+.spot-note{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--ink-3)}
+.spot-note .on{color:var(--pine);font-weight:600}
+.linkish{background:none;border:0;padding:0;color:var(--clay);font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.spot{margin:24px 0 0}
+.spot-addr{margin:0 0 12px;font-size:16px;color:var(--ink)}
+.map{height:300px;border:1px solid var(--rule);border-radius:var(--radius);overflow:hidden;background:var(--surface-2);position:relative;z-index:0}
+.map-big{height:min(62vh,560px)}
+.map-note{margin:0;padding:20px;color:var(--ink-3);font-size:14px}
+.pin{background:none;border:0}
+.pin span{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--gold);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.pin span{font:800 13px/1 Fraunces,Georgia,serif;color:#fff}
+.pin.dim span{background:#7C8697}
+.pin i{font-style:normal;transform:rotate(45deg)}
+.pin-tip{background:none;border:0;padding:0;font:600 14px Karla,sans-serif;color:var(--pine);cursor:pointer;text-decoration:underline}
+.photo-credit{margin:6px 2px 0;font-size:12px;color:var(--ink-3)}
+.photo-credit a{color:var(--ink-3)}
+figure.credited{margin:0}
+figure.credited .photo-credit{margin-top:4px;font-size:11px;line-height:1.35}
+
 /* ---------- sign in ---------- */
 body.signed-out nav.cats, body.signed-out .whoami, body.signed-out footer.foot{display:none}
 .signin{max-width:420px;margin:48px auto 60px;background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:26px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow)}
@@ -1091,13 +1132,16 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       app.appendChild(strip);
     }
 
-    var mode = state.listView === "table" ? "table" : "tiles";
+    var canMap = isPlaceKind(cat);
+    var mode = state.listView === "table" ? "table" : (state.listView === "map" && canMap ? "map" : "tiles");
     app.appendChild(el("div", { style: "display:flex;justify-content:flex-end;padding:0 0 14px" }, [
       el("div", { class: "viewtoggle", role: "group", "aria-label": "How to show this list" }, [
         el("button", { type: "button", text: "Tiles", "aria-pressed": mode === "tiles" ? "true" : "false",
           onclick: function () { setListView("tiles"); } }),
         el("button", { type: "button", text: voted ? "Scorecard" : "List", "aria-pressed": mode === "table" ? "true" : "false",
-          onclick: function () { setListView("table"); } })
+          onclick: function () { setListView("table"); } }),
+        canMap ? el("button", { type: "button", text: "Map", "aria-pressed": mode === "map" ? "true" : "false",
+          onclick: function () { setListView("map"); } }) : null
       ])
     ]));
 
@@ -1111,6 +1155,8 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       }
     } else if (mode === "tiles") {
       renderTiles(cat, list);
+    } else if (mode === "map") {
+      renderListMap(cat, list);
     } else if (voted) {
       renderScorecard(cat, list);
     } else {
@@ -1521,6 +1567,8 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       if (e.thumb) hero.src = e.thumb;
       app.appendChild(hero);
       if ((e.photoIds || []).length) loadPhoto(e.photoIds[0]).then(function (u) { if (u) hero.src = u; });
+      var leadCredit = creditFor(e, (e.photoIds || [])[0]);
+      if (leadCredit) app.appendChild(leadCredit);
     }
 
     if (hasDebate(e)) app.appendChild(debatePanel(cat, e));
@@ -1551,6 +1599,8 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
         return el("div", {}, [el("div", { class: "eyebrow", text: m.label }), el("div", { class: "v", text: e[m.key] })]);
       })));
     }
+
+    if (isPlaceKind(cat) && (e.address || hasSpot(e))) app.appendChild(placeSection(cat, e));
 
     var body = el("div", { class: "entry-body" + (kind.recipeFields ? " recipe" : "") });
 
@@ -1594,7 +1644,8 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       var grid = el("div", { class: "gallery" });
       extra.forEach(function (pid) {
         var img = el("img", { alt: "" });
-        grid.appendChild(img);
+        var cr = creditFor(e, pid);
+        grid.appendChild(cr ? el("figure", { class: "credited" }, [img, cr]) : img);
         loadPhoto(pid).then(function (u) { if (u) img.src = u; });
       });
       gal.appendChild(grid);
@@ -1764,6 +1815,220 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     setTimeout(function () { nameIn.focus(); }, 30);
   }
 
+  /* ============================ places ============================ */
+  // Restaurants and destinations can be looked up by name: that fills in the address,
+  // offers free photos (Wikimedia Commons, credited) and puts the spot on a map.
+
+  function isPlaceKind(cat) { return !!cat && (cat.kind === "place" || cat.kind === "trip"); }
+  function whereKey(cat) { return cat.kind === "trip" ? "region" : "city"; }
+  function hasSpot(e) { return e && typeof e.lat === "number" && typeof e.lon === "number"; }
+
+  var leafletP = null;
+  function loadLeaflet() {
+    if (window.L) return Promise.resolve(window.L);
+    if (leafletP) return leafletP;
+    leafletP = new Promise(function (res, rej) {
+      var css = document.createElement("link");
+      css.rel = "stylesheet";
+      css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";
+      document.head.appendChild(css);
+      var s = document.createElement("script");
+      s.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
+      s.onload = function () { window.L ? res(window.L) : rej(new Error("map")); };
+      s.onerror = function () { leafletP = null; rej(new Error("map")); };
+      document.head.appendChild(s);
+    });
+    return leafletP;
+  }
+
+  function pinIcon(L, label, dim) {
+    return L.divIcon({
+      className: "pin" + (dim ? " dim" : ""),
+      html: "<span><i>" + String(label).replace(/[^0-9A-Za-z•]/g, "") + "</i></span>",
+      iconSize: [30, 30], iconAnchor: [15, 30], popupAnchor: [0, -28]
+    });
+  }
+
+  // Draws a map into `box` with one pin per spot: [{lat, lon, label, title, onClick}]
+  function drawMap(box, spots, zoom) {
+    loadLeaflet().then(function (L) {
+      if (!box.isConnected) return;
+      box.textContent = "";
+      var map = L.map(box, { scrollWheelZoom: false, attributionControl: true });
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 19,
+        attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noopener\">OpenStreetMap</a>"
+      }).addTo(map);
+      var pts = [];
+      spots.forEach(function (s) {
+        var m = L.marker([s.lat, s.lon], { icon: pinIcon(L, s.label, s.dim), title: s.title, alt: s.title }).addTo(map);
+        if (s.onClick) {
+          var tip = document.createElement("button");
+          tip.type = "button"; tip.className = "pin-tip"; tip.textContent = s.title;
+          tip.addEventListener("click", s.onClick);
+          m.bindPopup(tip);
+        }
+        pts.push([s.lat, s.lon]);
+      });
+      if (pts.length === 1) map.setView(pts[0], zoom || 15);
+      else map.fitBounds(pts, { padding: [36, 36], maxZoom: 14 });
+      setTimeout(function () { map.invalidateSize(); }, 60);
+    }).catch(function () {
+      box.textContent = "";
+      box.appendChild(el("p", { class: "map-note", text: "The map couldn't load. Check your connection and reload the page." }));
+    });
+  }
+
+  function directionsLinks(e) {
+    var q = e.lat + "," + e.lon;
+    var label = encodeURIComponent(e.title || "");
+    return [
+      el("a", { class: "btn sm", target: "_blank", rel: "noopener noreferrer",
+        href: "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent((e.title || "") + " " + (e.address || q)), text: "Google Maps ↗" }),
+      el("a", { class: "btn sm", target: "_blank", rel: "noopener noreferrer",
+        href: "https://maps.apple.com/?ll=" + q + "&q=" + label, text: "Apple Maps ↗" })
+    ];
+  }
+
+  function creditFor(e, pid) {
+    var c = pid && e.photoCredits && e.photoCredits[pid];
+    if (!c || !c.credit) return null;
+    var pu = safeUrl(c.page);
+    return el("p", { class: "photo-credit" }, [
+      document.createTextNode("Photo: "),
+      pu ? el("a", { href: pu, target: "_blank", rel: "noopener noreferrer", text: c.credit }) : document.createTextNode(c.credit)
+    ]);
+  }
+
+  function placeSection(cat, e) {
+    var wrapBox = el("div", { class: "spot" }, [
+      el("h2", { class: "sub", text: cat.kind === "trip" ? "Where it is" : "Find it" })
+    ]);
+    if (e.address) wrapBox.appendChild(el("p", { class: "spot-addr", text: e.address }));
+    if (hasSpot(e)) {
+      var box = el("div", { class: "map", role: "region", "aria-label": "Map of " + (e.title || "this place") },
+        [el("p", { class: "map-note", text: "Loading the map…" })]);
+      wrapBox.appendChild(box);
+      drawMap(box, [{ lat: e.lat, lon: e.lon, label: "•", title: e.title || "" }], cat.kind === "trip" ? 11 : 16);
+      wrapBox.appendChild(el("div", { class: "linkrow", style: "margin-top:12px" }, directionsLinks(e)));
+    }
+    return wrapBox;
+  }
+
+  function renderListMap(cat, list) {
+    var spots = [];
+    list.forEach(function (e, i) {
+      if (hasSpot(e)) spots.push({ lat: e.lat, lon: e.lon, label: String(i + 1), dim: i >= CAP, title: (i + 1) + ". " + (e.title || ""),
+        onClick: function () { go({ name: "entry", id: e.id }); } });
+    });
+    nominationsFor(cat.id).forEach(function (e) {
+      if (hasSpot(e)) spots.push({ lat: e.lat, lon: e.lon, label: "•", dim: true, title: (e.title || "") + " (nominated)",
+        onClick: function () { go({ name: "entry", id: e.id }); } });
+    });
+    var missing = list.filter(function (e) { return !hasSpot(e); }).length;
+    if (!spots.length) {
+      app.appendChild(el("p", { class: "empty-note", text: "No pins yet. Open a pick, choose Edit, and use \"Look it up\" to put it on the map." }));
+      return;
+    }
+    var box = el("div", { class: "map map-big", role: "region", "aria-label": "Map of " + cat.name }, [el("p", { class: "map-note", text: "Loading the map…" })]);
+    app.appendChild(box);
+    drawMap(box, spots);
+    if (missing) app.appendChild(el("p", { class: "count", style: "margin:10px 4px 0",
+      text: missing === 1 ? "1 pick isn't on the map yet. Edit it and use \"Look it up\" to add it." : missing + " picks aren't on the map yet. Edit them and use \"Look it up\" to add them." }));
+  }
+
+  // Fetches a Commons photo through the server and returns it as a File for processImage.
+  function fetchCommonsPhoto(file) {
+    return fetch(API + "/api/places/image?file=" + encodeURIComponent(file), { headers: { Authorization: "Bearer " + token } })
+      .then(function (r) {
+        if (!r.ok) throw new Error("photo");
+        return r.blob();
+      })
+      .then(function (b) { return new File([b], "photo", { type: b.type || "image/jpeg" }); });
+  }
+
+  // The "Look it up" panel inside the add/edit form.
+  function placeFinder(cat, entry, hooks) {
+    var qIn = input("", cat.kind === "trip" ? "Kyoto, Japan" : "Pepe's Pizzeria, New Haven");
+    qIn.setAttribute("enterkeyhint", "search");
+    var goBtn = el("button", { class: "btn", type: "button", text: "Look it up" });
+    var results = el("div", { class: "finder-results" });
+    var photoBox = el("div", { class: "finder-photos" });
+    var note = el("p", { class: "finder-note" });
+
+    function search() {
+      var q = qIn.value.trim() || hooks.title();
+      if (!q) { qIn.focus(); return; }
+      qIn.value = q;
+      goBtn.disabled = true;
+      note.textContent = "Looking…";
+      results.textContent = "";
+      api("GET", "/api/places/search?q=" + encodeURIComponent(q)).then(function (j) {
+        goBtn.disabled = false;
+        note.textContent = j.places.length ? "Tap the right one:" : "Nothing found. Try adding the town, like \"" + q + ", Boston\".";
+        j.places.forEach(function (p) {
+          results.appendChild(el("button", { type: "button", class: "finder-hit", onclick: function (ev) {
+            ev.preventDefault();
+            results.textContent = "";
+            note.textContent = "";
+            hooks.pick(p);
+            findPhotos(p);
+          } }, [
+            el("b", { text: p.name }),
+            el("span", { text: p.address + (p.type ? " · " + p.type : "") })
+          ]));
+        });
+      }).catch(function (e) {
+        goBtn.disabled = false;
+        note.textContent = e.message;
+      });
+    }
+
+    function findPhotos(p) {
+      photoBox.textContent = "";
+      photoBox.appendChild(el("p", { class: "finder-note", text: "Looking for photos…" }));
+      var qs = new URLSearchParams({ name: p.name || "", where: p.where || "", lat: p.lat, lon: p.lon, wikidata: p.wikidata || "", kind: cat.kind });
+      api("GET", "/api/places/photos?" + qs.toString()).then(function (j) {
+        photoBox.textContent = "";
+        if (!j.photos.length) {
+          photoBox.appendChild(el("p", { class: "finder-note", text: "No free photos turned up for this one. You can still add your own below." }));
+          return;
+        }
+        photoBox.appendChild(el("p", { class: "finder-note", text: "Free photos we found. Tap any to add them (they'll be credited):" }));
+        var grid = el("div", { class: "finder-grid" });
+        j.photos.forEach(function (ph) {
+          var b = el("button", { type: "button", class: "finder-pic", title: ph.caption ? ph.caption + " — " + ph.credit : ph.credit, "aria-pressed": "false" }, [
+            el("img", { src: ph.thumb, alt: ph.caption || "", loading: "lazy", referrerpolicy: "no-referrer" })
+          ]);
+          b.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            if (b.getAttribute("aria-pressed") === "true") return;
+            if (!hooks.addPhoto(ph, function () { b.setAttribute("aria-pressed", "false"); })) return;
+            b.setAttribute("aria-pressed", "true");
+          });
+          grid.appendChild(b);
+        });
+        photoBox.appendChild(grid);
+      }).catch(function (e) {
+        photoBox.textContent = "";
+        photoBox.appendChild(el("p", { class: "finder-note", text: e.message }));
+      });
+    }
+
+    goBtn.addEventListener("click", function (ev) { ev.preventDefault(); search(); });
+    qIn.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); search(); } });
+
+    var box = el("div", { class: "finder" }, [
+      el("div", { class: "finder-row" }, [qIn, goBtn]),
+      note, results, photoBox
+    ]);
+    return {
+      node: box,
+      prefill: function (t) { if (!qIn.value) qIn.value = t || ""; },
+      photosFor: function (p) { findPhotos(p); }
+    };
+  }
+
   function openEntryForm(cat, entry) {
     var kind = kindOf(cat);
     var isNew = !entry;
@@ -1822,6 +2087,59 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     }
     paintStrip();
 
+    var credits = Object.assign({}, (entry && entry.photoCredits) || {});
+    var spot = entry && hasSpot(entry) ? { lat: entry.lat, lon: entry.lon, osmUrl: entry.osmUrl || "", wikidata: entry.wikidata || "" } : null;
+    var addrIn = null, spotNote = null, finder = null;
+    if (isPlaceKind(cat)) {
+      addrIn = input(entry ? entry.address : "", "Filled in when you look it up, or type it");
+      spotNote = el("div", { class: "spot-note" });
+      var paintSpot = function () {
+        spotNote.textContent = "";
+        if (!spot) { spotNote.appendChild(el("span", { text: "Not on the map yet." })); return; }
+        spotNote.appendChild(el("span", { class: "on", text: "Pinned on the map." }));
+        spotNote.appendChild(el("button", { type: "button", class: "linkish", text: "Remove pin", onclick: function (ev) {
+          ev.preventDefault(); spot = null; paintSpot();
+        } }));
+      };
+      paintSpot();
+      finder = placeFinder(cat, entry, {
+        title: function () { return titleIn.value.trim(); },
+        pick: function (p) {
+          if (!titleIn.value.trim()) titleIn.value = p.name;
+          addrIn.value = p.address || "";
+          var wk = metaIns[whereKey(cat)];
+          if (wk && !wk.value.trim() && p.where) wk.value = p.where;
+          if (cat.kind === "place" && metaIns.cuisine && !metaIns.cuisine.value.trim() && p.cuisine) {
+            metaIns.cuisine.value = p.cuisine.charAt(0).toUpperCase() + p.cuisine.slice(1);
+          }
+          if (!linkIn.value.trim() && p.website) linkIn.value = p.website;
+          spot = { lat: p.lat, lon: p.lon, osmUrl: p.osmUrl || "", wikidata: p.wikidata || "" };
+          paintSpot();
+        },
+        addPhoto: function (found, undo) {
+          if (draftPhotos.length >= 6) { toast("Six photos per pick is the limit."); return false; }
+          var ph = { id: id(), existing: false, thumb: null, full: null, pending: true };
+          draftPhotos.push(ph);
+          paintStrip();
+          fetchCommonsPhoto(found.file).then(processImage).then(function (out) {
+            ph.full = out.full; ph.thumb = out.thumb; ph.pending = false;
+            credits[ph.id] = { credit: found.credit, page: found.page };
+            paintStrip();
+          }).catch(function () {
+            draftPhotos = draftPhotos.filter(function (x) { return x !== ph; });
+            paintStrip();
+            undo();
+            toast("That photo wouldn't download. Try another one.");
+          });
+          return true;
+        }
+      });
+      if (entry) {
+        var whereNow = entry[whereKey(cat)];
+        finder.prefill((entry.title || "") + (whereNow ? ", " + whereNow : ""));
+      }
+    }
+
     var owner = entry ? (entry.addedBy || "") : (FAMILY.indexOf(state.me) !== -1 ? state.me : "");
     var ownerNames = FAMILY.slice();
     if (owner && ownerNames.indexOf(owner) === -1) ownerNames.push(owner);
@@ -1839,11 +2157,14 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       }));
     });
 
-    var body = [
+    var body = [];
+    if (finder) body.push(field("Look it up", finder.node, "fills in the address, map pin and photos"));
+    body = body.concat([
       field(kind.label + " name", titleIn),
       field("Whose pick is it", ownerPick, "tap the name again to clear it"),
       field(kind.blurbLabel, blurbIn)
-    ];
+    ]);
+    if (addrIn) body.push(field("Address", el("div", { class: "addr-box" }, [addrIn, spotNote])));
     if (kind.meta.length) {
       body.push(el("div", { class: kind.meta.length >= 3 ? "grid3" : "grid2" },
         kind.meta.map(function (m) { return field(m.label, metaIns[m.key]); })));
@@ -1891,6 +2212,16 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
         rec.photoIds = draftPhotos.map(function (p) { return p.id; });
         var lead = draftPhotos[0];
         rec.thumb = lead ? (lead.thumb || draftThumb || "") : "";
+        var keptCredits = {};
+        rec.photoIds.forEach(function (pid) { if (credits[pid]) keptCredits[pid] = credits[pid]; });
+        rec.photoCredits = keptCredits;
+        if (isPlaceKind(cat)) {
+          rec.address = addrIn.value.trim();
+          rec.lat = spot ? spot.lat : null;
+          rec.lon = spot ? spot.lon : null;
+          rec.osmUrl = spot ? (spot.osmUrl || "") : "";
+          rec.wikidata = spot ? (spot.wikidata || "") : "";
+        }
 
         var chain = Promise.resolve();
         draftPhotos.forEach(function (p) {

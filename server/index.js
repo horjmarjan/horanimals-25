@@ -293,6 +293,10 @@ app.delete("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
+/* ------------------- places: addresses, photos, maps -------------------- */
+
+app.use("/api/places", require("./places")(auth, wrap));
+
 /* -------------------------------- data --------------------------------- */
 
 function collectionParam(req, res) {

@@ -48,6 +48,18 @@ In Railway, add a variable `ALLOWED_ORIGINS` set to your Vercel address (for exa
 
 Any change pushed to the `main` branch on GitHub goes live by itself: Vercel rebuilds the website and Railway rebuilds the server.
 
+## Addresses, photos and maps
+
+When you add or edit a restaurant or travel destination, **Look it up** finds the place and fills in its address, a map pin, the town, the website and (for restaurants) the kind of food. It also offers free photos you can tap to add. Each pick's page shows a map with Google Maps and Apple Maps buttons, and those lists get a **Map** view with every pick pinned by its rank.
+
+These use free services that need no account, key or card:
+
+- **OpenStreetMap** (Nominatim) finds places and addresses. It asks for no more than one lookup a second, which the server handles.
+- **Wikimedia Commons** and **Wikidata** supply the photos. They're free to reuse as long as the photographer is credited, so each photo shows its credit line.
+- **OpenStreetMap** map tiles and **Leaflet** draw the maps.
+
+Famous places and travel destinations usually have plenty of photos. Small local restaurants often have few or none, so you may still want to add your own.
+
 ## Server settings (Railway variables)
 
 | Name | Needed? | What it does |
