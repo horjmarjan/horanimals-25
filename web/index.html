@@ -66,7 +66,8 @@ header.top{position:sticky;top:0;z-index:40;background:var(--paper);border-botto
   display:flex;align-items:center;gap:0;cursor:pointer;background:none;border:0;padding:0;
   --seal:62px;            /* the one number that sizes the logo */
 }
-.seal-svg{width:var(--seal);height:var(--seal);display:block;overflow:visible}
+.seal-svg{width:var(--seal);height:var(--seal);display:block;overflow:visible;transition:width .2s ease,height .2s ease}
+body.on-home .mark{--seal:112px}
 .seal-laurel{color:var(--gold)}
 .seal-dot{fill:var(--gold)}
 .seal-name{
@@ -342,6 +343,7 @@ footer.foot{border-top:1px solid var(--rule);padding:22px 0 40px;color:var(--ink
 
 @media (max-width:640px){
   .mark{--seal:50px}
+  body.on-home .mark{--seal:84px}
   .row,.row.voted{grid-template-columns:38px 52px minmax(0,1fr);padding:12px 4px}
   .thumb{width:52px;height:52px}
   .rank{font-size:22px}
@@ -410,7 +412,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
 <header class="top">
   <div class="wrap topbar">
     <button class="mark" id="homeBtn" title="Back to all lists" aria-label="Horanimals 25 - back to all lists">
-      <svg class="seal-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs><path id="sealarc-hdr" fill="none" d="M17.00 60 A43 43 0 0 1 103.00 60"/></defs><g class="seal-laurel" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M55.61 101.77L54.28 101.61L52.95 101.40L51.63 101.16L50.31 100.87L49.01 100.54L47.72 100.16L46.44 99.75L45.18 99.30L43.93 98.80L42.69 98.27L41.48 97.70L40.28 97.08L39.11 96.43L37.95 95.75L36.82 95.02L35.71 94.26L34.63 93.47L33.57 92.64L32.54 91.78L31.54 90.88L30.56 89.96L29.62 89.00L28.71 88.01L27.83 87.00L26.98 85.95L26.17 84.88L25.39 83.79L24.64 82.67L23.94 81.53L23.27 80.36L22.63 79.18L22.04 77.97L21.48 76.75L20.97 75.51L20.49 74.25L20.06 72.98"/><path d="M51.78 101.19 Q43.28 100.00 38.74 109.57 Q49.33 109.42 51.78 101.19 Z"/><path d="M41.72 97.81 Q34.54 94.84 28.39 102.19 Q37.71 104.47 41.72 97.81 Z"/><path d="M32.82 92.02 Q27.27 87.83 20.29 92.83 Q27.85 96.89 32.82 92.02 Z"/><path d="M25.66 84.19 Q21.84 79.38 14.78 82.10 Q20.34 87.24 25.66 84.19 Z"/><path d="M20.70 74.80 Q18.54 69.94 12.01 70.69 Q15.56 76.21 20.70 74.80 Z"/></g><g transform="translate(120,0) scale(-1,1)"><path d="M55.61 101.77L54.28 101.61L52.95 101.40L51.63 101.16L50.31 100.87L49.01 100.54L47.72 100.16L46.44 99.75L45.18 99.30L43.93 98.80L42.69 98.27L41.48 97.70L40.28 97.08L39.11 96.43L37.95 95.75L36.82 95.02L35.71 94.26L34.63 93.47L33.57 92.64L32.54 91.78L31.54 90.88L30.56 89.96L29.62 89.00L28.71 88.01L27.83 87.00L26.98 85.95L26.17 84.88L25.39 83.79L24.64 82.67L23.94 81.53L23.27 80.36L22.63 79.18L22.04 77.97L21.48 76.75L20.97 75.51L20.49 74.25L20.06 72.98"/><path d="M51.78 101.19 Q43.28 100.00 38.74 109.57 Q49.33 109.42 51.78 101.19 Z"/><path d="M41.72 97.81 Q34.54 94.84 28.39 102.19 Q37.71 104.47 41.72 97.81 Z"/><path d="M32.82 92.02 Q27.27 87.83 20.29 92.83 Q27.85 96.89 32.82 92.02 Z"/><path d="M25.66 84.19 Q21.84 79.38 14.78 82.10 Q20.34 87.24 25.66 84.19 Z"/><path d="M20.70 74.80 Q18.54 69.94 12.01 70.69 Q15.56 76.21 20.70 74.80 Z"/></g></g><g class="seal-dot"><path d="M16.50 57.80 L18.70 60.00 L16.50 62.20 L14.30 60.00 Z"/><path d="M103.50 57.80 L105.70 60.00 L103.50 62.20 L101.30 60.00 Z"/></g><text class="seal-name" font-size="20"><textPath href="#sealarc-hdr" startOffset="52%" text-anchor="middle" textLength="114" lengthAdjust="spacing">HORANIMALS</textPath></text><text class="seal-num" x="60" y="75.40" text-anchor="middle" font-size="44">25</text></svg>
+      <svg class="seal-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs><path id="sealarc-hdr" fill="none" d="M17.00 60 A43 43 0 0 1 103.00 60"/></defs><g class="seal-laurel" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M55.61 101.77L54.28 101.61L52.95 101.40L51.63 101.16L50.31 100.87L49.01 100.54L47.72 100.16L46.44 99.75L45.18 99.30L43.93 98.80L42.69 98.27L41.48 97.70L40.28 97.08L39.11 96.43L37.95 95.75L36.82 95.02L35.71 94.26L34.63 93.47L33.57 92.64L32.54 91.78L31.54 90.88L30.56 89.96L29.62 89.00L28.71 88.01L27.83 87.00L26.98 85.95L26.17 84.88L25.39 83.79L24.64 82.67L23.94 81.53L23.27 80.36L22.63 79.18L22.04 77.97L21.48 76.75L20.97 75.51L20.49 74.25L20.06 72.98"/><path d="M51.78 101.19 Q43.28 100.00 38.74 109.57 Q49.33 109.42 51.78 101.19 Z"/><path d="M41.72 97.81 Q34.54 94.84 28.39 102.19 Q37.71 104.47 41.72 97.81 Z"/><path d="M32.82 92.02 Q27.27 87.83 20.29 92.83 Q27.85 96.89 32.82 92.02 Z"/><path d="M25.66 84.19 Q21.84 79.38 14.78 82.10 Q20.34 87.24 25.66 84.19 Z"/><path d="M20.70 74.80 Q18.54 69.94 12.01 70.69 Q15.56 76.21 20.70 74.80 Z"/></g><g transform="translate(120,0) scale(-1,1)"><path d="M55.61 101.77L54.28 101.61L52.95 101.40L51.63 101.16L50.31 100.87L49.01 100.54L47.72 100.16L46.44 99.75L45.18 99.30L43.93 98.80L42.69 98.27L41.48 97.70L40.28 97.08L39.11 96.43L37.95 95.75L36.82 95.02L35.71 94.26L34.63 93.47L33.57 92.64L32.54 91.78L31.54 90.88L30.56 89.96L29.62 89.00L28.71 88.01L27.83 87.00L26.98 85.95L26.17 84.88L25.39 83.79L24.64 82.67L23.94 81.53L23.27 80.36L22.63 79.18L22.04 77.97L21.48 76.75L20.97 75.51L20.49 74.25L20.06 72.98"/><path d="M51.78 101.19 Q43.28 100.00 38.74 109.57 Q49.33 109.42 51.78 101.19 Z"/><path d="M41.72 97.81 Q34.54 94.84 28.39 102.19 Q37.71 104.47 41.72 97.81 Z"/><path d="M32.82 92.02 Q27.27 87.83 20.29 92.83 Q27.85 96.89 32.82 92.02 Z"/><path d="M25.66 84.19 Q21.84 79.38 14.78 82.10 Q20.34 87.24 25.66 84.19 Z"/><path d="M20.70 74.80 Q18.54 69.94 12.01 70.69 Q15.56 76.21 20.70 74.80 Z"/></g></g><g class="seal-dot"><path d="M16.50 57.80 L18.70 60.00 L16.50 62.20 L14.30 60.00 Z"/><path d="M103.50 57.80 L105.70 60.00 L103.50 62.20 L101.30 60.00 Z"/></g><text class="seal-name" font-size="17" text-anchor="middle" letter-spacing="1.4"><textPath href="#sealarc-hdr" startOffset="50%">HORANIMALS</textPath></text><text class="seal-num" x="60" y="75.40" text-anchor="middle" font-size="44">25</text></svg>
     </button>
     <nav class="cats" id="navCats"></nav>
     <button class="whoami" id="whoBtn">Signed in as <b id="whoName">a Horanimal</b></button>
@@ -1031,6 +1033,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     render();
   }
   function render() {
+    document.body.classList.toggle("on-home", state.view.name === "home");
     renderNav();
     if (!ready) return;
     app.textContent = "";
@@ -1947,6 +1950,33 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       .then(function (b) { return new File([b], "photo", { type: b.type || "image/jpeg" }); });
   }
 
+  // Where to look first: the middle of this list's pins, else any pins, else (restaurants only) this device's location.
+  var deviceSpot = null;
+  function nearHere(cat) {
+    function middle(list) {
+      var pts = list.filter(hasSpot);
+      if (!pts.length) return null;
+      var lat = 0, lon = 0;
+      pts.forEach(function (e) { lat += e.lat; lon += e.lon; });
+      return { lat: lat / pts.length, lon: lon / pts.length };
+    }
+    var m = middle(state.entries.filter(function (e) { return e.categoryId === cat.id; }));
+    if (m) return Promise.resolve(m);
+    if (cat.kind !== "place") return Promise.resolve(null);
+    m = middle(state.entries.filter(function (e) { var c = catById(e.categoryId); return c && c.kind === "place"; }));
+    if (m) return Promise.resolve(m);
+    if (deviceSpot !== null) return Promise.resolve(deviceSpot || null);
+    if (!navigator.geolocation) return Promise.resolve(null);
+    return new Promise(function (res) {
+      var done = false;
+      function finish(v) { if (done) return; done = true; deviceSpot = v || false; res(v || null); }
+      setTimeout(function () { finish(null); }, 8000);
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        finish({ lat: pos.coords.latitude, lon: pos.coords.longitude });
+      }, function () { finish(null); }, { maximumAge: 3600000, timeout: 7000, enableHighAccuracy: false });
+    });
+  }
+
   // The "Look it up" panel inside the add/edit form.
   function placeFinder(cat, entry, hooks) {
     var qIn = input("", cat.kind === "trip" ? "Kyoto, Japan" : "Pepe's Pizzeria, New Haven");
@@ -1963,7 +1993,11 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       goBtn.disabled = true;
       note.textContent = "Looking…";
       results.textContent = "";
-      api("GET", "/api/places/search?q=" + encodeURIComponent(q)).then(function (j) {
+      nearHere(cat).then(function (near) {
+        var qs = new URLSearchParams({ q: q, kind: cat.kind });
+        if (near) { qs.set("lat", near.lat.toFixed(2)); qs.set("lon", near.lon.toFixed(2)); }
+        return api("GET", "/api/places/search?" + qs.toString());
+      }).then(function (j) {
         goBtn.disabled = false;
         note.textContent = j.places.length ? "Tap the right one:" : "Nothing found. Try adding the town, like \"" + q + ", Boston\".";
         j.places.forEach(function (p) {

@@ -70,8 +70,29 @@ function shortWhere(a) {
 
 // Photon is a second free address finder, used when OpenStreetMap's own one says no
 // (it sometimes refuses requests from shared cloud servers like Railway's).
-async function searchPhoton(q) {
-  const url = PHOTON + "/api/?" + new URLSearchParams({ q, limit: "6", lang: "en" });
+const EAT_TAGS = ["amenity:restaurant", "amenity:cafe", "amenity:bar", "amenity:pub", "amenity:fast_food",
+  "amenity:ice_cream", "amenity:biergarten", "amenity:food_court", "shop:bakery", "shop:deli", "shop:pastry", "shop:wine",
+  "craft:brewery", "craft:winery", "tourism:hotel"];
+const TRIP_TAGS = ["place", "tourism", "natural", "boundary:national_park", "leisure:park", "historic", "landuse:winter_sports"];
+const EAT_CATEGORIES = ["amenity", "shop", "craft", "tourism", "leisure"];
+
+// Words like "restaurant" (and its common misspellings) only confuse the finders.
+function cleanQuery(q, kind) {
+  if (kind !== "place") return q;
+  const cleaned = q.replace(/\b(the\s+)?(rest[a-z]*r[a-z]*n[a-z]*t|resto|restraunt|diner|eatery|food|place)\b/gi, " ")
+    .replace(/\s+/g, " ").trim();
+  return cleaned.length >= 2 ? cleaned : q;
+}
+
+async function searchPhoton(q, opts) {
+  opts = opts || {};
+  const params = new URLSearchParams({ q, limit: String(opts.limit || 6), lang: "en" });
+  (opts.tags || []).forEach((t) => params.append("osm_tag", t));
+  if (opts.lat !== null && opts.lat !== undefined && opts.lon !== null && opts.lon !== undefined) {
+    params.set("lat", String(opts.lat)); params.set("lon", String(opts.lon));
+    params.set("location_bias_scale", "0.3"); params.set("zoom", "10");
+  }
+  const url = PHOTON + "/api/?" + params;
   const j = await getJson(url);
   return ((j && j.features) || []).map((f) => {
     const p = f.properties || {};
@@ -91,19 +112,44 @@ async function searchPhoton(q) {
       website: "",
       cuisine: "",
       wikidata: "",
-      osmUrl: t && p.osm_id ? "https://www.openstreetmap.org/" + t + "/" + p.osm_id : ""
+      osmUrl: t && p.osm_id ? "https://www.openstreetmap.org/" + t + "/" + p.osm_id : "",
+      category: p.osm_key || ""
     };
   }).filter((p) => p.name && p.lat !== null && p.lon !== null);
 }
 
-async function searchPlaces(q) {
-  try {
-    const found = await searchNominatim(q);
-    if (found.length) return found;
-  } catch (e) {
-    console.error("Nominatim failed, trying Photon:", e.message);
+function distKm(a, lat, lon) {
+  if (lat === null || lat === undefined || lon === null || lon === undefined) return 0;
+  const r = Math.PI / 180;
+  const x = (a.lon - lon) * r * Math.cos(((a.lat + lat) / 2) * r);
+  const y = (a.lat - lat) * r;
+  return Math.sqrt(x * x + y * y) * 6371;
+}
+
+// Finds restaurants (kind "place") or destinations (kind "trip"), nearest to `near` first when given.
+async function searchPlaces(rawQ, opts) {
+  const kind = opts.kind === "trip" ? "trip" : "place";
+  const q = cleanQuery(rawQ, kind);
+  const near = { lat: opts.lat, lon: opts.lon };
+  const jobs = [
+    searchPhoton(q, { tags: kind === "place" ? EAT_TAGS : TRIP_TAGS, lat: near.lat, lon: near.lon, limit: 8 }).catch((e) => { console.error("Photon failed:", e.message); return []; }),
+    searchNominatim(q).catch((e) => { console.error("Nominatim failed:", e.message); return []; })
+  ];
+  const [photon, nom] = await Promise.all(jobs);
+  const roads = /^(highway|railway|waterway|power|route)$/;
+  let good = nom.filter((p) => kind === "place" ? EAT_CATEGORIES.includes(p.category) : !roads.test(p.category));
+  // Nominatim has websites and photos links, so prefer its copy of a place both found.
+  const merged = good.slice();
+  photon.forEach((p) => {
+    if (!merged.some((m) => m.name.toLowerCase() === p.name.toLowerCase() && distKm(m, p.lat, p.lon) < 0.3)) merged.push(p);
+  });
+  if (near.lat !== null && near.lat !== undefined && kind === "place") {
+    merged.sort((a, b) => distKm(a, near.lat, near.lon) - distKm(b, near.lat, near.lon));
   }
-  return searchPhoton(q);
+  if (merged.length) return merged.slice(0, 8);
+  // Nothing matched as a restaurant or destination: show whatever came back rather than nothing.
+  const any = await searchPhoton(q, { lat: near.lat, lon: near.lon }).catch(() => []);
+  return any.filter((p) => !roads.test(p.category)).slice(0, 6);
 }
 
 async function searchNominatim(q) {
@@ -126,7 +172,8 @@ async function searchNominatim(q) {
       website: x.website || x["contact:website"] || x.url || "",
       cuisine: x.cuisine ? x.cuisine.split(";").map((c) => c.replace(/_/g, " ")).join(", ") : "",
       wikidata: /^Q\d+$/.test(x.wikidata || "") ? x.wikidata : "",
-      osmUrl: r.osm_type && r.osm_id ? "https://www.openstreetmap.org/" + r.osm_type + "/" + r.osm_id : ""
+      osmUrl: r.osm_type && r.osm_id ? "https://www.openstreetmap.org/" + r.osm_type + "/" + r.osm_id : "",
+      category: r.category || ""
     };
   }).filter((p) => p.lat !== null && p.lon !== null);
 }
@@ -231,8 +278,16 @@ module.exports = function placesRouter(auth, wrap) {
   r.get("/search", auth, wrap(async (req, res) => {
     const q = String(req.query.q || "").trim().slice(0, 200);
     if (q.length < 2) return res.json({ places: [] });
+    const opts = {
+      kind: req.query.kind === "trip" ? "trip" : "place",
+      lat: req.query.lat ? num(req.query.lat) : null,
+      lon: req.query.lon ? num(req.query.lon) : null
+    };
+    if (opts.lat !== null) opts.lat = Math.round(opts.lat * 10) / 10;
+    if (opts.lon !== null) opts.lon = Math.round(opts.lon * 10) / 10;
     try {
-      const places = await cached("s:" + q.toLowerCase(), 24 * 3600 * 1000, () => searchPlaces(q));
+      const key = "s:" + opts.kind + ":" + opts.lat + ":" + opts.lon + ":" + q.toLowerCase();
+      const places = await cached(key, 24 * 3600 * 1000, () => searchPlaces(q, opts));
       res.json({ places });
     } catch (e) {
       console.error("place search failed:", e.message);
