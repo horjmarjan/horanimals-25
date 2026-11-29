@@ -216,14 +216,16 @@ module.exports = function placesRouter(auth, wrap) {
   r.get("/check", wrap(async (req, res) => {
     async function probe(name, fn) {
       const t = Date.now();
-      try { const n = await fn(); return { service: name, ok: true, results: n, ms: Date.now() - t }; }
-      catch (e) { return { service: name, ok: false, error: e.message, ms: Date.now() - t }; }
+      const limit = new Promise((_, rej) => setTimeout(() => rej(new Error("no answer within 15 seconds")), 15000));
+      try { const n = await Promise.race([fn(), limit]); return { service: name, ok: true, results: n, ms: Date.now() - t }; }
+      catch (e) { return { service: name, ok: false, error: (e && e.message) || String(e), ms: Date.now() - t }; }
     }
-    res.json({ checks: [
-      await probe("OpenStreetMap address finder", async () => (await searchNominatim("Eiffel Tower")).length),
-      await probe("Photon address finder", async () => (await searchPhoton("Eiffel Tower")).length),
-      await probe("Wikimedia photos", async () => (await commonsQuery({ generator: "search", gsrnamespace: "6", gsrsearch: "Eiffel Tower", gsrlimit: "2" })).length)
-    ] });
+    const checks = await Promise.all([
+      probe("OpenStreetMap address finder", async () => (await searchNominatim("Eiffel Tower")).length),
+      probe("Photon address finder", async () => (await searchPhoton("Eiffel Tower")).length),
+      probe("Wikimedia photos", async () => (await commonsQuery({ generator: "search", gsrnamespace: "6", gsrsearch: "Eiffel Tower", gsrlimit: "2" })).length)
+    ]);
+    res.json({ checks });
   }));
 
   r.get("/search", auth, wrap(async (req, res) => {
