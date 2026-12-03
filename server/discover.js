@@ -61,12 +61,15 @@ const FEEDS = {
   song: [
     { id: "apple-songs", type: "apple", source: "Apple Music", title: "Apple Music: top songs right now", pick: true,
       url: "https://rss.marketingtools.apple.com/api/v2/us/music/most-played/25/songs.json",
+      // Apple's newer feed sometimes stalls on songs; the older iTunes chart is the backup.
+      backup: "https://itunes.apple.com/us/rss/topsongs/limit=25/json",
       about: "The most played songs in the US this week." },
     { id: "apple-albums", type: "apple", source: "Apple Music", title: "Apple Music: top albums right now", pick: true,
       url: "https://rss.marketingtools.apple.com/api/v2/us/music/most-played/25/albums.json",
       about: "The most played albums in the US this week." },
-    { id: "pitchfork-best", type: "rss", source: "Pitchfork", title: "Pitchfork: Best New Albums", url: "https://pitchfork.com/rss/reviews/best/albums/",
-      about: "Albums Pitchfork calls Best New Music.", pick: true, music: true },
+    { id: "pitchfork", type: "rss", source: "Pitchfork", title: "Pitchfork: new album reviews", url: "https://pitchfork.com/feed/feed-album-reviews/rss",
+      backup: "https://pitchfork.com/rss/reviews/albums/",
+      about: "The latest albums Pitchfork has reviewed.", pick: true, music: true },
     { id: "rolling-stone", type: "rss", source: "Rolling Stone", title: "Rolling Stone: music", url: "https://www.rollingstone.com/music/feed/",
       about: "Music news, reviews and lists." }
   ]
@@ -142,8 +145,17 @@ function splitMusicTitle(t) {
 
 /* ------------------------------ loaders ------------------------------- */
 
+// Fetch a feed's address, or its backup address if the first one fails.
+async function fetchFeed(f) {
+  try { return await cached("u:" + f.url, 3 * HOURS, () => getText(f.url)); }
+  catch (e) {
+    if (!f.backup) throw e;
+    return cached("u:" + f.backup, 3 * HOURS, () => getText(f.backup));
+  }
+}
+
 async function loadRss(f) {
-  const xml = await cached("u:" + f.url, 3 * HOURS, () => getText(f.url));
+  const xml = await fetchFeed(f);
   let items = parseFeed(xml);
   if (f.filter) items = items.filter((x) => f.filter.test(x.title + " " + x.summary));
   items = items.slice(0, PER_FEED);
@@ -152,10 +164,18 @@ async function loadRss(f) {
 }
 
 async function loadApple(f) {
-  const text = await cached("u:" + f.url, 3 * HOURS, () => getText(f.url));
+  const text = await fetchFeed(f);
   const j = JSON.parse(text);
   const isAlbums = /albums/.test(f.url);
-  return ((j.feed && j.feed.results) || []).slice(0, 15).map((r, i) => ({
+  // The older iTunes chart has a different shape; turn it into the newer one.
+  const results = (j.feed && j.feed.results) || ((j.feed && j.feed.entry) || []).map((e) => ({
+    name: e["im:name"] && e["im:name"].label,
+    artistName: e["im:artist"] && e["im:artist"].label,
+    releaseDate: e["im:releaseDate"] && e["im:releaseDate"].label,
+    url: (e.link && e.link.attributes && e.link.attributes.href) || (e.id && e.id.label) || "",
+    artworkUrl100: ((e["im:image"] || []).slice(-1)[0] || {}).label || ""
+  }));
+  return results.slice(0, 15).map((r, i) => ({
     title: r.name || "",
     artist: r.artistName || "",
     album: isAlbums ? (r.name || "") : "",
