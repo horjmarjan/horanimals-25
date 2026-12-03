@@ -121,7 +121,9 @@ app.use(cors({
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
   allowedHeaders: ["Content-Type", "Authorization"]
 }));
-app.use(express.json({ limit: "15mb" }));
+// Restoring a backup can be big (photos), so that one route reads its own body.
+const json15 = express.json({ limit: "15mb" });
+app.use((req, res, next) => (req.path === "/api/admin/restore" ? next() : json15(req, res, next)));
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -262,6 +264,7 @@ app.post("/api/users", auth, adminOnly, wrap(async (req, res) => {
   const displayName = cleanName(req.body.displayName);
   const err = checkUsername(username) || (!displayName && "Please add their name.") || checkPassword(req.body.password);
   if (err) return res.status(400).json({ error: err });
+  if (await nameTaken(pool, displayName, null)) return res.status(409).json({ error: "Someone already goes by that name. Pick a different one so their points stay separate." });
   const hash = await bcrypt.hash(req.body.password, 10);
   try {
     const r = await pool.query(
@@ -273,6 +276,154 @@ app.post("/api/users", auth, adminOnly, wrap(async (req, res) => {
     if (e.code === "23505") return res.status(409).json({ error: "Someone already has that username." });
     throw e;
   }
+}));
+
+/* ------------------------- admin: manage accounts ------------------------ */
+
+// Picks, visits and ballots remember people by their display name (ballots by a
+// "slug" of it, like "jim"). These helpers keep that data with the right person
+// when someone is renamed or two accounts are combined.
+
+function sameName(a, b) { return !!a && !!b && slug(a) === slug(b); }
+
+async function nameTaken(client, displayName, exceptId) {
+  const r = await client.query("SELECT id, display_name FROM users");
+  return r.rows.some((u) => String(u.id) !== String(exceptId) && sameName(u.display_name, displayName));
+}
+
+async function adminCount(client) {
+  const r = await client.query("SELECT COUNT(*)::int AS n FROM users WHERE is_admin");
+  return r.rows[0].n;
+}
+
+// Moves everything credited to fromName over to toName.
+// Ballots: where both people spent points on the same list, toName's points win
+// (so nobody ends up over 25 on a list); lists only fromName voted on come across.
+async function moveData(client, fromName, toName) {
+  const fromId = slug(fromName), toId = slug(toName);
+  const changed = new Set();
+  const swap = (v) => (sameName(v, fromName) ? toName : v);
+
+  const ents = await client.query("SELECT id, data FROM docs WHERE collection = 'entries'");
+  const catOf = {};
+  for (const row of ents.rows) {
+    const d = row.data;
+    catOf[row.id] = d.categoryId;
+    let dirty = false;
+    if (sameName(d.addedBy, fromName) && d.addedBy !== toName) { d.addedBy = toName; dirty = true; }
+    for (const key of ["history", "visits"]) {
+      if (!Array.isArray(d[key])) continue;
+      for (const h of d[key]) {
+        if (h && sameName(h.by, fromName) && h.by !== toName) { h.by = swap(h.by); dirty = true; }
+      }
+    }
+    if (d.debate && typeof d.debate === "object") {
+      if (sameName(d.debate.openedBy, fromName) && d.debate.openedBy !== toName) { d.debate.openedBy = toName; dirty = true; }
+      if (Array.isArray(d.debate.acked) && d.debate.acked.includes(fromId) && fromId !== toId) {
+        d.debate.acked = Array.from(new Set(d.debate.acked.map((v) => (v === fromId ? toId : v))));
+        dirty = true;
+      }
+    }
+    if (dirty) {
+      await client.query("UPDATE docs SET data = $3, updated_at = now() WHERE collection = $1 AND id = $2", ["entries", row.id, d]);
+      changed.add("entries");
+    }
+  }
+
+  const from = (await client.query("SELECT data FROM docs WHERE collection = 'votes' AND id = $1", [fromId])).rows[0];
+  if (fromId === toId) {
+    if (from && from.data.name !== toName) {
+      await client.query("UPDATE docs SET data = $2, updated_at = now() WHERE collection = 'votes' AND id = $1",
+        [toId, Object.assign({}, from.data, { name: toName })]);
+      changed.add("votes");
+    }
+    return changed;
+  }
+  if (from) {
+    const to = (await client.query("SELECT data FROM docs WHERE collection = 'votes' AND id = $1", [toId])).rows[0];
+    const keep = Object.assign({}, (to && to.data.points) || {});
+    const keptCats = new Set(Object.keys(keep).filter((e) => keep[e] > 0).map((e) => catOf[e] || "?" + e));
+    for (const [eid, n] of Object.entries(from.data.points || {})) {
+      const cat = catOf[eid] || "?" + eid;
+      if (!keptCats.has(cat) && !(eid in keep)) keep[eid] = n;
+    }
+    await client.query(
+      `INSERT INTO docs (collection, id, data, updated_at) VALUES ('votes', $1, $2, now())
+       ON CONFLICT (collection, id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
+      [toId, { name: toName, points: keep, updatedAt: new Date().toISOString() }]
+    );
+    await client.query("DELETE FROM docs WHERE collection = 'votes' AND id = $1", [fromId]);
+    changed.add("votes");
+  }
+  return changed;
+}
+
+// Runs fn inside one database transaction, then tells open pages which lists changed.
+async function inTransaction(fn) {
+  const client = await pool.connect();
+  let result;
+  try {
+    await client.query("BEGIN");
+    await client.query("LOCK TABLE users IN EXCLUSIVE MODE");
+    result = await fn(client);
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+  for (const c of (result && result.changed) || []) await bump(c);
+  return result;
+}
+
+class Refusal extends Error {
+  constructor(status, msg) { super(msg); this.status = status; }
+}
+const refuse = (status, msg) => { throw new Refusal(status, msg); };
+
+// Account ids are whole numbers; anything else can't be an account.
+app.param("id", (req, res, next, id) => {
+  if (req.path.startsWith("/api/users/") && !/^\d{1,9}$/.test(id)) return res.status(404).json({ error: "No such account." });
+  next();
+});
+
+// Change someone's name, username or admin status.
+app.patch("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
+  const out = await inTransaction(async (client) => {
+    const u = (await client.query("SELECT * FROM users WHERE id = $1", [req.params.id])).rows[0];
+    if (!u) refuse(404, "No such account.");
+    const next = { username: u.username, display_name: u.display_name, is_admin: u.is_admin };
+
+    if (req.body.displayName !== undefined) {
+      const name = cleanName(req.body.displayName);
+      if (!name || !slug(name)) refuse(400, "Please give them a name with at least one letter or number.");
+      if (await nameTaken(client, name, u.id)) refuse(409, "Someone else already goes by that name.");
+      next.display_name = name;
+    }
+    if (req.body.username !== undefined) {
+      const username = cleanUsername(req.body.username);
+      const err = checkUsername(username);
+      if (err) refuse(400, err);
+      const clash = await client.query("SELECT 1 FROM users WHERE username = $1 AND id <> $2", [username, u.id]);
+      if (clash.rows.length) refuse(409, "Someone already has that username.");
+      next.username = username;
+    }
+    if (req.body.isAdmin !== undefined) {
+      next.is_admin = !!req.body.isAdmin;
+      if (u.is_admin && !next.is_admin && await adminCount(client) <= 1) {
+        refuse(400, "Someone has to stay admin. Make another person admin first.");
+      }
+    }
+
+    const r = await client.query(
+      "UPDATE users SET username = $1, display_name = $2, is_admin = $3 WHERE id = $4 RETURNING *",
+      [next.username, next.display_name, next.is_admin, u.id]
+    );
+    const changed = next.display_name !== u.display_name ? await moveData(client, u.display_name, next.display_name) : new Set();
+    return { user: r.rows[0], changed };
+  });
+  res.json({ user: publicUser(out.user) });
 }));
 
 app.post("/api/users/:id/password", auth, adminOnly, wrap(async (req, res) => {
@@ -287,16 +438,42 @@ app.post("/api/users/:id/password", auth, adminOnly, wrap(async (req, res) => {
   res.json({ user: publicUser(r.rows[0]) });
 }));
 
+// Remove an account. Body (all optional):
+//   moveTo: another account's id — their picks, visits and points go to that person
+//   eraseVotes: true — throw away their points instead of leaving them on the lists
 app.delete("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
   if (String(req.user.id) === String(req.params.id)) return res.status(400).json({ error: "You can't remove your own account." });
-  await pool.query("DELETE FROM users WHERE id = $1", [req.params.id]);
-  res.json({ ok: true });
+  const body = req.body || {};
+  const out = await inTransaction(async (client) => {
+    const u = (await client.query("SELECT * FROM users WHERE id = $1", [req.params.id])).rows[0];
+    if (!u) refuse(404, "No such account.");
+    if (u.is_admin && await adminCount(client) <= 1) refuse(400, "That's the only admin. Make someone else admin first.");
+    let changed = new Set();
+    let movedTo = null;
+    if (body.moveTo !== undefined && body.moveTo !== null && body.moveTo !== "") {
+      const t = (await client.query("SELECT * FROM users WHERE id = $1", [body.moveTo])).rows[0];
+      if (!t || String(t.id) === String(u.id)) refuse(400, "Pick someone else to hand their picks and points to.");
+      changed = await moveData(client, u.display_name, t.display_name);
+      movedTo = t;
+    } else if (body.eraseVotes) {
+      const r = await client.query("DELETE FROM docs WHERE collection = 'votes' AND id = $1", [slug(u.display_name)]);
+      if (r.rowCount) changed.add("votes");
+    }
+    await client.query("DELETE FROM users WHERE id = $1", [u.id]);
+    return { changed, movedTo };
+  });
+  res.json({ ok: true, movedTo: out.movedTo ? publicUser(out.movedTo) : null });
 }));
 
 /* ------------------- places: addresses, photos, maps -------------------- */
 
 app.use("/api/places", require("./places")(auth, wrap));
 app.use("/api/discover", require("./discover")(auth, wrap));
+
+/* ------------------------------- backups -------------------------------- */
+
+const backups = require("./backups")({ pool, auth, adminOnly, wrap, bump, collections: COLLECTIONS });
+app.use("/api/admin", backups.router);
 
 /* -------------------------------- data --------------------------------- */
 
@@ -372,10 +549,13 @@ app.delete("/api/data/:collection/:id", auth, wrap(async (req, res) => {
 
 app.use((err, req, res, next) => {
   if (err && err.type === "entity.too.large") return res.status(413).json({ error: "That's too big to save." });
+  if (err instanceof Refusal) return res.status(err.status).json({ error: err.message });
+  if (err && err.code === "23505") return res.status(409).json({ error: "Someone already has that username." });
   console.error(err);
   res.status(500).json({ error: "Something went wrong on the server." });
 });
 
 setup()
+  .then(() => backups.start())
   .then(() => app.listen(PORT, () => console.log("Horanimals 25 server listening on port " + PORT)))
   .catch((e) => { console.error("Could not start:", e); process.exit(1); });
