@@ -1706,7 +1706,12 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       node
     ]);
   }
-  function input(value, ph, type) { return el("input", { type: type || "text", value: value || "", placeholder: ph || "" }); }
+  // autocomplete off: stops the browser filling in the family's own name or home
+  // address in fields like Address (the sign-in fields turn it back on themselves)
+  function input(value, ph, type) {
+    return el("input", { type: type || "text", value: value || "", placeholder: ph || "",
+      autocomplete: "off", "data-1p-ignore": "true", "data-lpignore": "true" });
+  }
   function textarea(value, ph, rows) {
     var t = el("textarea", { placeholder: ph || "" });
     t.value = value || "";
@@ -2127,6 +2132,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     var addrIn = null, spotNote = null, finder = null;
     if (isPlaceKind(cat)) {
       addrIn = input(entry ? entry.address : "", "Filled in when you look it up, or type it");
+      addrIn.setAttribute("name", "spot-line");
       spotNote = el("div", { class: "spot-note" });
       var paintSpot = function () {
         spotNote.textContent = "";
