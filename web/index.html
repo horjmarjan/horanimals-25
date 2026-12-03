@@ -62,7 +62,7 @@ button{font:inherit;color:inherit}
 header.top{position:sticky;top:0;z-index:40;background:var(--paper);border-bottom:1px solid var(--rule)}
 /* keeps .wrap's side gutter — a bare `padding:6px 0` here would override it and
    push the header flush to the screen edge on phones */
-.topbar{display:flex;align-items:center;gap:18px;min-height:62px;flex-wrap:wrap;padding:6px 20px;--seal:62px}
+.topbar{display:flex;align-items:center;gap:12px 18px;min-height:62px;flex-wrap:wrap;padding:6px 20px 10px;--seal:62px}
 body.on-home .topbar{--seal:112px}
 /* the wide family drawing with the logo (15% bigger) at its top-left edge,
    with the family drawn in front of it */
@@ -88,9 +88,14 @@ body.on-home .topbar{--seal:112px}
   font-family:Fraunces,Georgia,serif;font-weight:800;fill:var(--gold);
   font-variant-numeric:tabular-nums;
 }
-/* list bubbles on top, the three small buttons in one row underneath, both to the right of the logo */
-.top-right{display:flex;flex-direction:column;align-items:flex-end;gap:10px;margin-left:auto}
-nav.cats{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+/* one row along the bottom of the header, just above its thin line:
+   list bubbles on the left, the three small buttons on the right */
+.top-right{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 18px}
+nav.cats{display:flex;gap:8px;flex-wrap:wrap}
+/* on the home page (computers) the intro sits beside the logo and drawing */
+.hdr-lede{display:none}
+body.on-home .hdr-lede{display:block;flex:1 1 320px;align-self:center;margin-left:clamp(16px,4vw,56px)}
+.hdr-lede h1{font-size:clamp(28px,3.6vw,42px)}
 /* see-through gold "bubble" buttons */
 nav.cats button{
   background:color-mix(in srgb,var(--gold) 11%,transparent);
@@ -100,7 +105,7 @@ nav.cats button{
   box-shadow:inset 0 1px 0 rgba(255,255,255,.35);transition:background .15s ease,border-color .15s ease}
 nav.cats button:hover{background:color-mix(in srgb,var(--gold) 20%,transparent);border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
 nav.cats button[aria-current="true"]{background:color-mix(in srgb,var(--gold) 34%,transparent);border-color:color-mix(in srgb,var(--gold) 70%,transparent)}
-.top-acts{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px}
+.top-acts{display:flex;flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;margin-left:auto}
 .whoami{background:none;border:1px solid var(--rule);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--ink-2);cursor:pointer;white-space:nowrap}
 .whoami:hover{border-color:var(--ink-3);color:var(--ink)}
 .whoami b{font-weight:700;color:var(--ink)}
@@ -123,6 +128,11 @@ nav.cats button[aria-current="true"]{background:color-mix(in srgb,var(--gold) 34
 /* ---------- home ---------- */
 .home-lede{max-width:54ch}
 .home-top{padding:30px 0 28px}
+/* computers: the intro moved up into the header, beside the logo */
+@media (min-width:641px){
+  .home-top{display:none}
+  .shelf{padding-top:28px}
+}
 @media (max-width:720px){
   .home-top{padding-top:24px}
 }
@@ -386,8 +396,9 @@ footer.foot{border-top:1px solid var(--rule);padding:22px 0 40px;color:var(--ink
   .row-tools{grid-column:1/-1;justify-content:flex-end;opacity:1}
   .row-tools .grip{display:none}
   .slot{grid-template-columns:38px 1fr;padding:10px 4px}
-  .top-right{margin-left:0;width:100%;align-items:flex-start}
-  nav.cats,.top-acts{justify-content:flex-start}
+  .top-right{flex-direction:column;align-items:flex-start}
+  body.on-home .hdr-lede{display:none}
+  .top-acts{justify-content:flex-start;margin-left:0}
   .top-acts{gap:5px}
   .top-acts .whoami{padding:5px 9px;font-size:12.5px}
 }
@@ -481,6 +492,10 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       <button class="mark" id="homeBtn" title="Back to all lists" aria-label="Horanimals 25 - back to all lists">
       <svg class="seal-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs><path id="sealarc-hdr" fill="none" d="M17.00 60 A43 43 0 0 1 103.00 60"/></defs><g class="seal-laurel" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M55.61 101.77L54.28 101.61L52.95 101.40L51.63 101.16L50.31 100.87L49.01 100.54L47.72 100.16L46.44 99.75L45.18 99.30L43.93 98.80L42.69 98.27L41.48 97.70L40.28 97.08L39.11 96.43L37.95 95.75L36.82 95.02L35.71 94.26L34.63 93.47L33.57 92.64L32.54 91.78L31.54 90.88L30.56 89.96L29.62 89.00L28.71 88.01L27.83 87.00L26.98 85.95L26.17 84.88L25.39 83.79L24.64 82.67L23.94 81.53L23.27 80.36L22.63 79.18L22.04 77.97L21.48 76.75L20.97 75.51L20.49 74.25L20.06 72.98"/><path d="M51.78 101.19 Q43.28 100.00 38.74 109.57 Q49.33 109.42 51.78 101.19 Z"/><path d="M41.72 97.81 Q34.54 94.84 28.39 102.19 Q37.71 104.47 41.72 97.81 Z"/><path d="M32.82 92.02 Q27.27 87.83 20.29 92.83 Q27.85 96.89 32.82 92.02 Z"/><path d="M25.66 84.19 Q21.84 79.38 14.78 82.10 Q20.34 87.24 25.66 84.19 Z"/><path d="M20.70 74.80 Q18.54 69.94 12.01 70.69 Q15.56 76.21 20.70 74.80 Z"/></g><g transform="translate(120,0) scale(-1,1)"><path d="M55.61 101.77L54.28 101.61L52.95 101.40L51.63 101.16L50.31 100.87L49.01 100.54L47.72 100.16L46.44 99.75L45.18 99.30L43.93 98.80L42.69 98.27L41.48 97.70L40.28 97.08L39.11 96.43L37.95 95.75L36.82 95.02L35.71 94.26L34.63 93.47L33.57 92.64L32.54 91.78L31.54 90.88L30.56 89.96L29.62 89.00L28.71 88.01L27.83 87.00L26.98 85.95L26.17 84.88L25.39 83.79L24.64 82.67L23.94 81.53L23.27 80.36L22.63 79.18L22.04 77.97L21.48 76.75L20.97 75.51L20.49 74.25L20.06 72.98"/><path d="M51.78 101.19 Q43.28 100.00 38.74 109.57 Q49.33 109.42 51.78 101.19 Z"/><path d="M41.72 97.81 Q34.54 94.84 28.39 102.19 Q37.71 104.47 41.72 97.81 Z"/><path d="M32.82 92.02 Q27.27 87.83 20.29 92.83 Q27.85 96.89 32.82 92.02 Z"/><path d="M25.66 84.19 Q21.84 79.38 14.78 82.10 Q20.34 87.24 25.66 84.19 Z"/><path d="M20.70 74.80 Q18.54 69.94 12.01 70.69 Q15.56 76.21 20.70 74.80 Z"/></g></g><g class="seal-dot"><path d="M16.57 59.30 L19.67 62.40 L16.57 65.50 L13.47 62.40 Z"/><path d="M103.43 59.30 L106.53 62.40 L103.43 65.50 L100.33 62.40 Z"/></g><text class="seal-name" font-size="17" text-anchor="middle" letter-spacing="1.4"><textPath href="#sealarc-hdr" startOffset="50%">HORANIMALS</textPath></text><text class="seal-num" x="60" y="75.40" text-anchor="middle" font-size="44">25</text></svg>
       </button>
+    </div>
+    <div class="hdr-lede home-lede">
+      <h1>Twenty-five of everything, debated and ranked.</h1>
+      <p>Add a pick, say why it belongs, then spend your 25 points on the ones you'd defend. The order is whatever the family's points say it is.</p>
     </div>
     <div class="top-right">
     <nav class="cats" id="navCats"></nav>
