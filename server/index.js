@@ -121,7 +121,9 @@ app.use(cors({
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
   allowedHeaders: ["Content-Type", "Authorization"]
 }));
-app.use(express.json({ limit: "15mb" }));
+// Restoring a backup can be big (photos), so that one route reads its own body.
+const json15 = express.json({ limit: "15mb" });
+app.use((req, res, next) => (req.path === "/api/admin/restore" ? next() : json15(req, res, next)));
 
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
@@ -467,6 +469,11 @@ app.delete("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
 
 app.use("/api/places", require("./places")(auth, wrap));
 
+/* ------------------------------- backups -------------------------------- */
+
+const backups = require("./backups")({ pool, auth, adminOnly, wrap, bump, collections: COLLECTIONS });
+app.use("/api/admin", backups.router);
+
 /* -------------------------------- data --------------------------------- */
 
 function collectionParam(req, res) {
@@ -548,5 +555,6 @@ app.use((err, req, res, next) => {
 });
 
 setup()
+  .then(() => backups.start())
   .then(() => app.listen(PORT, () => console.log("Horanimals 25 server listening on port " + PORT)))
   .catch((e) => { console.error("Could not start:", e); process.exit(1); });
