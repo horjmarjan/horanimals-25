@@ -66,10 +66,10 @@ header.top{position:sticky;top:0;z-index:40;background:var(--paper);border-botto
 body.on-home .topbar{--seal:112px}
 /* the wide family drawing with the logo (15% bigger) at its top-left edge,
    with the family drawn in front of it */
-.hero-art{position:relative;display:block;padding:0}
+.hero-art{position:relative;display:block;padding:0;margin-top:calc(var(--seal) * .3)}
 .hero-pic{position:relative;z-index:2;display:block;height:calc(var(--seal) * 2);width:auto;filter:var(--ink-art);pointer-events:none}
-.hero-art .mark{position:absolute;left:0;top:calc(15px - var(--seal) * .17);z-index:0}
-.hero-art .mark .seal-svg{width:calc(var(--seal) * 1.15);height:calc(var(--seal) * 1.15)}
+.hero-art .mark{position:absolute;left:0;top:calc(var(--seal) * -.3);z-index:0}
+.hero-art .mark .seal-svg{width:calc(var(--seal) * 1.39);height:calc(var(--seal) * 1.39)}
 /* a solid paper-coloured shape of the family, so the people sit in front of the logo */
 .hero-fill{position:absolute;inset:0;z-index:1;background:var(--paper);pointer-events:none;
   -webkit-mask:url(family-lineart-fill.png) center/100% 100% no-repeat;mask:url(family-lineart-fill.png) center/100% 100% no-repeat}
