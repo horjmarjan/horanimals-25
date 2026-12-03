@@ -98,6 +98,7 @@ nav.cats button{
   box-shadow:inset 0 1px 0 rgba(255,255,255,.35);transition:background .15s ease,border-color .15s ease}
 nav.cats button:hover{background:color-mix(in srgb,var(--gold) 20%,transparent);border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
 nav.cats button[aria-current="true"]{background:color-mix(in srgb,var(--gold) 34%,transparent);border-color:color-mix(in srgb,var(--gold) 70%,transparent)}
+.top-acts{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .whoami{background:none;border:1px solid var(--rule);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--ink-2);cursor:pointer;white-space:nowrap}
 .whoami:hover{border-color:var(--ink-3);color:var(--ink)}
 .whoami b{font-weight:700;color:var(--ink)}
@@ -247,6 +248,14 @@ table.score tr.divider td{background:var(--paper);text-align:left;font-size:11px
 .slot{display:grid;grid-template-columns:52px 1fr;gap:14px;align-items:center;padding:11px 8px;border-bottom:1px dashed var(--rule-soft);color:var(--ink-3)}
 .slot .rank{color:var(--rule);font-size:22px}
 .slot span{font-size:14px}
+.hm-note{margin:0 8px 14px;font-size:14px;color:var(--ink-3);max-width:62ch}
+.hm-note .linkish{font-size:14px}
+li > .hm-note{list-style:none}
+.how h3{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:18px;margin:0 0 4px;color:var(--ink)}
+.how p{margin:0;font-size:15px;line-height:1.5;color:var(--ink-2)}
+.how p + p{margin-top:8px}
+.how ul{margin:6px 0 0;padding-left:20px;font-size:15px;line-height:1.5;color:var(--ink-2)}
+.how .eg{background:var(--surface-2);border-radius:8px;padding:10px 12px;margin-top:8px;font-size:14px}
 .empty-note{padding:22px 8px;color:var(--ink-2);font-size:15px;max-width:58ch}
 
 /* ---------- entry detail ---------- */
@@ -362,6 +371,7 @@ footer.foot{border-top:1px solid var(--rule);padding:22px 0 40px;color:var(--ink
   .row-tools .grip{display:none}
   .slot{grid-template-columns:38px 1fr;padding:10px 4px}
   nav.cats{margin-left:0;order:3;width:100%}
+  .top-acts{flex-direction:row;flex-wrap:wrap;align-items:center}
 }
 
 
@@ -455,7 +465,10 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       </button>
     </div>
     <nav class="cats" id="navCats"></nav>
-    <button class="whoami" id="whoBtn">Signed in as <b id="whoName">a Horanimal</b></button>
+    <div class="top-acts">
+      <button class="whoami" id="howBtn" type="button">How it works</button>
+      <button class="whoami" id="whoBtn">Signed in as <b id="whoName">a Horanimal</b></button>
+    </div>
   </div>
 </header>
 
@@ -478,7 +491,6 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
   /* ============================ rules ============================ */
 
   var CAP = 25;          // the list proper
-  var POOL = 100;        // runners-up go to 100
   var BUDGET = 25;       // points per person per list
   var MAX_PER = 10;      // most you can stack on one pick
   var FAMILY = ["Jim", "Tracy", "Jack", "Henry"];
@@ -1310,7 +1322,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
           ]),
           el("div", { class: "count" }, [
             el("b", { text: String(Math.min(list.length, CAP)) }),
-            document.createTextNode(" of 25 filled" + (runners ? " · " + runners + " in the runners-up" : "") + (nomN ? " · " + nomN + " nominated" : ""))
+            document.createTextNode(" of 25 filled" + (runners ? " · " + runners + (runners === 1 ? " honorable mention" : " honorable mentions") : "") + (nomN ? " · " + nomN + " nominated" : ""))
           ]),
           list.length
             ? el("ul", { class: "peek" }, list.slice(0, 3).map(function (e, i) {
@@ -1410,6 +1422,17 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     render();
   }
 
+  // Everything ranked below 25 lives here. Nothing is ever pushed off for good:
+  // the order is worked out fresh from everyone's points every time, so a pick
+  // that gets more points (say after a new visit) climbs straight back in.
+  var HM_LABEL = "Honorable mentions";
+  function hmNote() {
+    return el("p", { class: "hm-note" }, [
+      document.createTextNode("These fell just outside the top 25. They're not gone: give one more points, or log a new visit and re-vote, and it can climb right back in. "),
+      el("button", { type: "button", class: "linkish", text: "How it works", onclick: function () { openHowItWorks(); } })
+    ]);
+  }
+
   function sectionHead(label) {
     return el("div", { class: "section-head" }, [
       el("span", { class: "eyebrow", text: label }),
@@ -1421,8 +1444,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
 
   function renderTiles(cat, list) {
     var top = list.slice(0, CAP);
-    var runners = list.slice(CAP, POOL);
-    var beyond = list.slice(POOL);
+    var runners = list.slice(CAP);
 
     app.appendChild(sectionHead("The top 25"));
     var g1 = el("div", { class: "tiles" });
@@ -1431,16 +1453,11 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     app.appendChild(g1);
 
     if (runners.length) {
-      app.appendChild(sectionHead("Runners-up · 26 to " + POOL));
+      app.appendChild(sectionHead(HM_LABEL));
+      app.appendChild(hmNote());
       var g2 = el("div", { class: "tiles" });
       runners.forEach(function (e, i) { g2.appendChild(tileFor(cat, e, CAP + i)); });
       app.appendChild(g2);
-    }
-    if (beyond.length) {
-      app.appendChild(sectionHead("Past 100 — still in the running"));
-      var g3 = el("div", { class: "tiles" });
-      beyond.forEach(function (e, i) { g3.appendChild(tileFor(cat, e, POOL + i)); });
-      app.appendChild(g3);
     }
   }
 
@@ -1521,12 +1538,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     list.forEach(function (e, i) {
       if (i === CAP) {
         tbody.appendChild(el("tr", { class: "divider" }, [
-          el("td", { colspan: String(voters.length + 4), text: "Runners-up · 26 to " + POOL })
-        ]));
-      }
-      if (i === POOL) {
-        tbody.appendChild(el("tr", { class: "divider" }, [
-          el("td", { colspan: String(voters.length + 4), text: "Past 100 — still in the running" })
+          el("td", { colspan: String(voters.length + 4), text: HM_LABEL + " · just outside the top 25" })
         ]));
       }
       var sc = scoreOf(e.id);
@@ -1593,8 +1605,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
   function renderRows(cat, list) {
     var ul = el("ul", { class: "rows" });
     list.forEach(function (e, i) {
-      if (i === CAP) ul.appendChild(el("li", {}, [sectionHead("Runners-up · 26 to " + POOL)]));
-      if (i === POOL) ul.appendChild(el("li", {}, [sectionHead("Past 100 — still in the running")]));
+      if (i === CAP) ul.appendChild(el("li", {}, [sectionHead(HM_LABEL), hmNote()]));
       ul.appendChild(rowFor(cat, e, i, list));
     });
     var ghosts = Math.max(0, Math.min(3, CAP - list.length));
@@ -1784,7 +1795,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
         ? el("span", { class: "pill nom", text: "Nominated · " + (scoreOf(e.id).backers >= 2 ? "ready" : (2 - scoreOf(e.id).backers) + " more to back it") })
         : el("span", { class: "ribbon" }, [
             document.createTextNode("No."), el("b", { text: String(pos) }),
-            document.createTextNode(pos > CAP ? "· runner-up" : "of 25")
+            document.createTextNode(pos > CAP ? "· honorable mention" : "of 25")
           ]),
       el("h1", { text: e.title || "Untitled" }),
       el("div", { class: "byline", text: (e.addedBy ? possessive(e.addedBy) + " pick" : "A family pick") + (e.updatedAt ? " · updated " + new Date(e.updatedAt).toLocaleDateString() : "") }),
@@ -1986,6 +1997,44 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     setTimeout(function () { nameIn.focus(); }, 30);
   }
   document.getElementById("whoBtn").addEventListener("click", openAccountDialog);
+  document.getElementById("howBtn").addEventListener("click", function () { openHowItWorks(); });
+
+  /* ---- How it works: the rules in plain words ---- */
+
+  function openHowItWorks() {
+    function part(title, kids) {
+      return el("section", { class: "how" }, [el("h3", { text: title })].concat(kids));
+    }
+    function p(t) { return el("p", { text: t }); }
+    openDialog("How it works", [
+      part("Every list is a family top 25", [
+        p("Each list, like Restaurants or Music, is the Horan family's top 25. Anyone can add a pick.")
+      ]),
+      part("Everyone gets " + BUDGET + " points per list", [
+        p("Each of us has " + BUDGET + " points to hand out on every list. Put them on the picks you love most, up to " + MAX_PER + " points on any one pick. Spread them out or pile them on, it's up to you."),
+        p("You can move your points around any time you change your mind.")
+      ]),
+      part("The ranking adds everyone's points together", [
+        p("A pick's score is the total points the whole family gave it. Most points is No. 1. If two picks tie, the one more of us backed goes higher."),
+        el("div", { class: "eg", text: "Example: Jim gives The Arthur J 8, Tracy gives it 5, Jack 0, Henry 3. That's 16 points from 3 people." })
+      ]),
+      part("Below 25? It's an honorable mention", [
+        p("Once a list has more than 25 picks, anything ranked 26 or lower shows up under Honorable mentions at the bottom of the list. Nothing gets thrown away.")
+      ]),
+      part("Picks can always come back", [
+        p("The ranking is worked out fresh from everyone's points every time you look. So an honorable mention climbs right back into the top 25 as soon as it has more points than whatever is at No. 25."),
+        el("ul", {}, [
+          el("li", { text: "Went back and it was even better? Open the pick and tap the button that says you went back (like \u201cWe ate there again\u201d or \u201cWe made it again\u201d). That opens a re-vote, and everyone gets asked to look at their points again." }),
+          el("li", { text: "Move some of your points onto it. If it passes No. 25, it's back in the top 25, and whatever it passed becomes an honorable mention." })
+        ])
+      ]),
+      part("Nominations", [
+        p("A brand new pick that only one person has backed sits in Nominated. Once two of us put points on it, it joins the list on its own.")
+      ])
+    ], [
+      el("button", { class: "btn primary", text: "Got it", value: "ok" })
+    ]);
+  }
 
   function openCatForm(cat) {
     var isNew = !cat;
