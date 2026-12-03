@@ -405,6 +405,28 @@ footer.foot{border-top:1px solid var(--rule);padding:22px 0 40px;color:var(--ink
 figure.credited{margin:0}
 figure.credited .photo-credit{margin-top:4px;font-size:11px;line-height:1.35}
 
+/* ---------- discover ---------- */
+.disc-lede{margin:0 8px 18px;color:var(--ink-2);font-size:15px;max-width:66ch}
+.disc-guides{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));padding-bottom:10px}
+.guide{display:flex;flex-direction:column;gap:6px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:14px 16px}
+.guide .src{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--gold-ink)}
+.guide h3{font-family:Fraunces,Georgia,serif;font-weight:700;font-size:18px;line-height:1.2;margin:0}
+.guide p{margin:0;font-size:14px;color:var(--ink-2);flex:1}
+.guide .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.disc-sec{margin:0 0 26px}
+.disc-sec h2{margin:0 8px 8px;font-family:Fraunces,Georgia,serif;font-weight:700;font-size:20px;letter-spacing:-.01em}
+.disc-sec .about{margin:0 8px 12px;font-size:14px;color:var(--ink-3)}
+.disc-items{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(280px,1fr))}
+.ditem{display:flex;gap:12px;background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:10px;min-width:0}
+.ditem img{width:64px;height:64px;object-fit:cover;border-radius:6px;flex:none;background:var(--surface-2)}
+.ditem .txt{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+.ditem a.t{font-weight:700;color:var(--ink);text-decoration:none;line-height:1.3;overflow-wrap:anywhere}
+.ditem a.t:hover{text-decoration:underline}
+.ditem .s{font-size:13px;color:var(--ink-3);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ditem .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.ditem .have{font-size:12px;font-weight:700;color:var(--pine)}
+.disc-note{margin:0 8px 14px;font-size:14px;color:var(--ink-3)}
+
 /* ---------- sign in ---------- */
 body.signed-out nav.cats, body.signed-out .whoami, body.signed-out footer.foot{display:none}
 .signin{max-width:420px;margin:48px auto 60px;background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:26px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow)}
@@ -1055,6 +1077,10 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       var c = catById(state.view.id);
       if (!c) return go({ name: "home" });
       renderCategory(c);
+    } else if (state.view.name === "discover") {
+      var dc = catById(state.view.id);
+      if (!dc) return go({ name: "home" });
+      renderDiscover(dc);
     } else if (state.view.name === "entry") {
       var e = entryById(state.view.id);
       if (!e) return go({ name: "home" });
@@ -1062,6 +1088,194 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     } else {
       renderHome();
     }
+  }
+
+  /* ============================ discover ============================ */
+
+  // Well-known guides and best-of lists for each kind of list. These sites have no free
+  // way to pull their lists in, so they open in a new tab; "Add something from here"
+  // starts a pick with a note saying where it came from.
+  var GUIDES = {
+    place: [
+      { src: "Michelin Guide", name: "Michelin Guide: California", url: "https://guide.michelin.com/us/en/california/restaurants",
+        about: "Stars, Bib Gourmands and recommended spots across the state." },
+      { src: "Eater LA", name: "The Essential 38", url: "https://la.eater.com/maps/best-restaurants-los-angeles-38",
+        about: "Eater's always-updated list of the LA restaurants that matter most." },
+      { src: "Los Angeles Times", name: "LA Times Food and the 101 Best", url: "https://www.latimes.com/food",
+        about: "Reviews plus the yearly 101 Best Restaurants in L.A." },
+      { src: "The Infatuation", name: "The Infatuation: Los Angeles", url: "https://www.theinfatuation.com/los-angeles",
+        about: "Plain-spoken guides by neighborhood and occasion, including the South Bay." },
+      { src: "The New York Times", name: "NYT Food and The Restaurant List", url: "https://www.nytimes.com/section/food",
+        about: "Reviews and the yearly list of the best restaurants in America." },
+      { src: "World's 50 Best", name: "The World's 50 Best Restaurants", url: "https://www.theworlds50best.com/list/1-50",
+        about: "The big global ranking, for trips worth planning around dinner." },
+      { src: "James Beard Foundation", name: "James Beard Awards", url: "https://www.jamesbeard.org/awards",
+        about: "Winners and nominees for America's top chefs and restaurants." }
+    ],
+    recipe: [
+      { src: "The New York Times", name: "NYT Cooking", url: "https://cooking.nytimes.com/",
+        about: "Thousands of tested recipes with reader notes. A subscription unlocks the full recipes." },
+      { src: "Bon Appétit", name: "Bon Appétit recipes", url: "https://www.bonappetit.com/recipes",
+        about: "Test-kitchen recipes, from weeknight to project cooking." },
+      { src: "Serious Eats", name: "Serious Eats", url: "https://www.seriouseats.com/",
+        about: "Recipes that explain the why, tested to death." },
+      { src: "Smitten Kitchen", name: "Smitten Kitchen", url: "https://smittenkitchen.com/",
+        about: "Deb Perelman's home-kitchen favorites." },
+      { src: "Food52", name: "Food52 recipes", url: "https://food52.com/recipes",
+        about: "Community recipes and the Genius Recipes column." },
+      { src: "Epicurious", name: "Epicurious", url: "https://www.epicurious.com/",
+        about: "A deep recipe archive with ratings and reviews." }
+    ],
+    sweet: [
+      { src: "Punch", name: "Punch cocktail recipes", url: "https://punchdrink.com/recipes/",
+        about: "Classic and modern cocktails from the best bars." },
+      { src: "Difford's Guide", name: "Difford's Guide", url: "https://www.diffordsguide.com/",
+        about: "A huge, carefully tested cocktail database." },
+      { src: "World's 50 Best", name: "The World's 50 Best Bars", url: "https://www.worlds50bestbars.com/",
+        about: "The global bar ranking, full of drinks to copy at home." },
+      { src: "The New York Times", name: "NYT Cooking", url: "https://cooking.nytimes.com/",
+        about: "Desserts and drinks with reader notes." },
+      { src: "King Arthur Baking", name: "King Arthur Baking recipes", url: "https://www.kingarthurbaking.com/recipes",
+        about: "Reliable cakes, cookies, pies and breads." },
+      { src: "Sally's Baking Recipes", name: "Sally's Baking Recipes", url: "https://sallysbakingaddiction.com/",
+        about: "Step-by-step desserts that just work." }
+    ],
+    trip: [
+      { src: "The New York Times", name: "NYT Travel and 52 Places to Go", url: "https://www.nytimes.com/section/travel",
+        about: "The yearly 52 Places list, plus 36 Hours city guides." },
+      { src: "Condé Nast Traveler", name: "Readers' Choice Awards", url: "https://www.cntraveler.com/readers-choice-awards",
+        about: "Top cities, islands, hotels and cruises, voted by readers." },
+      { src: "Travel + Leisure", name: "World's Best Awards", url: "https://www.travelandleisure.com/worlds-best",
+        about: "Readers' favorite cities, islands and hotels." },
+      { src: "TIME", name: "World's Greatest Places", url: "https://time.com/collections/worlds-greatest-places/",
+        about: "TIME's yearly pick of places to experience now." },
+      { src: "Lonely Planet", name: "Best in Travel", url: "https://www.lonelyplanet.com/best-in-travel",
+        about: "Top countries, cities and regions for the coming year." },
+      { src: "Michelin Guide", name: "Michelin Keys: hotels", url: "https://guide.michelin.com/us/en/hotels-stays",
+        about: "Michelin's hotel picks, with Keys for the standouts." }
+    ],
+    song: [
+      { src: "Apple Music", name: "Apple Music 100 Best Albums", url: "https://100best.music.apple.com/",
+        about: "Apple's ranked list of the greatest albums ever made." },
+      { src: "Rolling Stone", name: "500 Greatest Songs of All Time", url: "https://www.rollingstone.com/music/music-lists/best-songs-of-all-time-1224767/",
+        about: "The famous list, updated in 2021." },
+      { src: "Rolling Stone", name: "500 Greatest Albums of All Time", url: "https://www.rollingstone.com/music/music-lists/best-albums-of-all-time-1062063/",
+        about: "The albums list, from 500 down to 1." },
+      { src: "Pitchfork", name: "Pitchfork Best New Music", url: "https://pitchfork.com/best/",
+        about: "Albums and tracks Pitchfork rates highest." },
+      { src: "Billboard", name: "Billboard Hot 100", url: "https://www.billboard.com/charts/hot-100/",
+        about: "This week's biggest songs in America." },
+      { src: "NPR Music", name: "Tiny Desk Concerts", url: "https://www.npr.org/series/tiny-desk-concerts/",
+        about: "Short live sets, a great way to find new favorites." }
+    ]
+  };
+  var discCache = {};
+
+  function hasDiscovery(cat) { return !!(cat && GUIDES[cat.kind]); }
+
+  function onOurList(cat, title) {
+    var t = String(title || "").trim().toLowerCase();
+    if (!t) return false;
+    return state.entries.some(function (e) { return e.categoryId === cat.id && String(e.title || "").trim().toLowerCase() === t; });
+  }
+
+  // What the "Add" form starts with for an item from a feed.
+  function prefillFrom(cat, sec, it) {
+    var where = "Spotted in " + sec.source + (sec.pick ? "" : ": \"" + it.title + "\"") + ".";
+    if (!sec.pick) return { title: "", link: it.link, notes: where };
+    if (cat.kind === "song") {
+      return { title: it.title, artist: it.artist || "", album: it.album || "", year: it.year || "", link: it.link, notes: where };
+    }
+    if (cat.kind === "place") {
+      return { title: it.title, city: it.city || "", cuisine: it.cuisine || "", address: it.address || "",
+        lat: typeof it.lat === "number" ? it.lat : null, lon: typeof it.lon === "number" ? it.lon : null,
+        link: it.link, notes: where };
+    }
+    return { title: it.title, link: it.link, notes: where };
+  }
+
+  function renderDiscover(cat) {
+    var kind = kindOf(cat);
+    var label = (kind.shortLabel || kind.label).toLowerCase();
+    app.appendChild(el("div", { class: "cat-head" }, [
+      el("div", {}, [
+        el("div", { class: "eyebrow", text: "Discover · " + cat.name }),
+        el("h1", { text: "Ideas for " + cat.name })
+      ]),
+      el("div", { class: "actions" }, [
+        el("button", { class: "btn ghost sm", text: "← Back to the list", onclick: function () { go({ name: "cat", id: cat.id }); } }),
+        el("button", { class: "btn primary", onclick: function () { openEntryForm(cat, null); } },
+          [svgIcon(I.plus), document.createTextNode("Add a " + label)])
+      ])
+    ]));
+    app.appendChild(el("p", { class: "disc-lede",
+      text: "See fresh picks, then browse the big guides and best-of lists. Found something? Tap Add to our list and the details fill in for you. You can change anything before you submit or nominate it." }));
+
+    var fresh = el("div", {});
+    app.appendChild(fresh);
+    app.appendChild(sectionHead("The big guides"));
+    var gg = el("div", { class: "disc-guides" });
+    (GUIDES[cat.kind] || []).forEach(function (g) {
+      gg.appendChild(el("div", { class: "guide" }, [
+        el("span", { class: "src", text: g.src }),
+        el("h3", { text: g.name }),
+        el("p", { text: g.about }),
+        el("div", { class: "acts" }, [
+          el("a", { class: "btn sm", href: g.url, target: "_blank", rel: "noopener noreferrer", text: "Open the guide ↗" }),
+          el("button", { class: "btn sm ghost", type: "button", text: "Add something from here", onclick: function () {
+            openEntryForm(cat, null, { notes: "Found in " + g.name + "." });
+          } })
+        ])
+      ]));
+    });
+    app.appendChild(gg);
+    app.appendChild(el("div", { style: "height:50px" }));
+
+    function paint(sections) {
+      fresh.textContent = "";
+      fresh.appendChild(sectionHead("Fresh picks"));
+      if (!sections.length) {
+        fresh.appendChild(el("p", { class: "disc-note", text: "Couldn't load fresh picks right now. The guides below still work." }));
+        return;
+      }
+      sections.forEach(function (sec) {
+        var box = el("div", { class: "disc-sec" }, [
+          el("h2", { text: sec.title }),
+          el("p", { class: "about", text: sec.about })
+        ]);
+        var grid = el("div", { class: "disc-items" });
+        sec.items.forEach(function (it) {
+          var have = sec.pick && onOurList(cat, it.title);
+          var href = safeUrl(it.link);
+          grid.appendChild(el("div", { class: "ditem" }, [
+            it.image ? el("img", { src: it.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : null,
+            el("div", { class: "txt" }, [
+              href ? el("a", { class: "t", href: href, target: "_blank", rel: "noopener noreferrer", text: it.title })
+                : el("span", { class: "t", text: it.title }),
+              it.summary ? el("span", { class: "s", text: it.summary }) : null,
+              el("div", { class: "acts" }, [
+                have ? el("span", { class: "have", text: "✓ On our list" })
+                  : el("button", { class: "btn sm", type: "button", text: sec.pick ? "Add to our list" : "Start a pick from this",
+                    onclick: function () { openEntryForm(cat, null, prefillFrom(cat, sec, it)); } })
+              ])
+            ])
+          ]));
+        });
+        box.appendChild(grid);
+        fresh.appendChild(box);
+      });
+    }
+
+    var hit = discCache[cat.kind];
+    if (hit && Date.now() - hit.at < 30 * 60 * 1000) { paint(hit.sections); return; }
+    fresh.appendChild(sectionHead("Fresh picks"));
+    fresh.appendChild(el("p", { class: "disc-note", text: "Pulling in the latest…" }));
+    api("GET", "/api/discover/" + encodeURIComponent(cat.kind)).then(function (j) {
+      discCache[cat.kind] = { at: Date.now(), sections: j.sections || [] };
+      if (state.view.name === "discover" && state.view.id === cat.id) paint(j.sections || []);
+    }).catch(function () {
+      if (state.view.name === "discover" && state.view.id === cat.id) paint([]);
+    });
   }
 
   /* ============================ home ============================ */
@@ -1125,6 +1339,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       ]),
       el("div", { class: "actions" }, [
         el("button", { class: "btn ghost sm", text: "List settings", onclick: function () { openCatForm(cat); } }),
+        hasDiscovery(cat) ? el("button", { class: "btn", text: "Discover ideas", onclick: function () { go({ name: "discover", id: cat.id }); } }) : null,
         el("button", { class: "btn primary", onclick: function () { openEntryForm(cat, null); } },
           [svgIcon(I.plus), document.createTextNode("Add a " + (kind.shortLabel || kind.label).toLowerCase())])
       ])
@@ -2117,21 +2332,22 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     };
   }
 
-  function openEntryForm(cat, entry) {
+  function openEntryForm(cat, entry, prefill) {
     var kind = kindOf(cat);
     var isNew = !entry;
+    var seed = entry || prefill || null;  // prefill: a pick spotted on the Discover page
     var draftPhotos = (entry && entry.photoIds ? entry.photoIds.slice() : []).map(function (pid) {
       return { id: pid, existing: true, thumb: null, full: null };
     });
     var draftThumb = entry ? entry.thumb : null;
 
-    var titleIn = input(entry ? entry.title : "", kind.label === "Song" ? "Once in a Lifetime" : "");
-    var blurbIn = textarea(entry ? entry.blurb : "", kind.blurbPh, 2);
+    var titleIn = input(seed ? seed.title : "", kind.label === "Song" ? "Once in a Lifetime" : "");
+    var blurbIn = textarea(seed ? seed.blurb : "", kind.blurbPh, 2);
     var metaIns = {};
-    kind.meta.forEach(function (m) { metaIns[m.key] = input(entry ? entry[m.key] : "", m.ph); });
-    var linkIn = input(entry ? entry.link : "", "https://", "url");
+    kind.meta.forEach(function (m) { metaIns[m.key] = input(seed ? seed[m.key] : "", m.ph); });
+    var linkIn = input(seed ? seed.link : "", "https://", "url");
     var videoIn = input(entry ? entry.videoUrl : "", "https://youtube.com/…", "url");
-    var notesIn = textarea(entry ? entry.notes : "", "Anything else worth remembering.", 3);
+    var notesIn = textarea(seed ? seed.notes : "", "Anything else worth remembering.", 3);
     var ingIn = kind.recipeFields ? textarea(entry ? entry.ingredients : "", "2 oz rye\n1 oz sweet vermouth\n2 dashes Angostura", 8) : null;
     var stepsIn = kind.recipeFields ? textarea(entry ? entry.steps : "", "Stir with ice for 30 seconds.\nStrain into a chilled coupe.\nExpress an orange peel over the top.", 8) : null;
 
@@ -2183,8 +2399,9 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       BOOKING_SITES.forEach(function (b) { bookIns[b.key] = input(entry ? entry[b.key] : "", "Paste its " + b.name + " page, if it has one"); });
     }
     if (isPlaceKind(cat)) {
-      addrIn = input(entry ? entry.address : "", "Filled in when you look it up, or type it");
+      addrIn = input(seed ? seed.address : "", "Filled in when you look it up, or type it");
       addrIn.setAttribute("name", "spot-line");
+      if (!spot && prefill && hasSpot(prefill)) spot = { lat: prefill.lat, lon: prefill.lon, osmUrl: "", wikidata: "" };
       spotNote = el("div", { class: "spot-note" });
       var paintSpot = function () {
         spotNote.textContent = "";

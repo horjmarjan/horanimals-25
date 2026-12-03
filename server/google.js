@@ -102,4 +102,32 @@ async function details(placeId) {
   return { photos, website: j.websiteUri || "", mapsUrl: j.googleMapsUri || "" };
 }
 
-module.exports = { enabled, search, details };
+// Highly rated restaurants around a point, for the Discovery page. Cached by the caller.
+async function topRated(q, lat, lon) {
+  const j = await call("/places:searchText", {
+    method: "POST",
+    body: {
+      textQuery: q, maxResultCount: 20, languageCode: "en", includedType: "restaurant",
+      locationBias: { circle: { center: { latitude: lat, longitude: lon }, radius: 16000 } }
+    },
+    fieldMask: "places.id,places.displayName,places.formattedAddress,places.location,places.primaryTypeDisplayName,places.addressComponents,places.rating,places.userRatingCount,places.googleMapsUri"
+  });
+  return (j.places || []).map((p) => {
+    const typeName = (p.primaryTypeDisplayName && p.primaryTypeDisplayName.text) || "";
+    return {
+      name: (p.displayName && p.displayName.text) || "",
+      address: p.formattedAddress || "",
+      where: whereOf(p),
+      lat: p.location ? p.location.latitude : null,
+      lon: p.location ? p.location.longitude : null,
+      cuisine: typeName && !/^restaurant$/i.test(typeName) ? typeName.replace(/ restaurant$/i, "") : "",
+      rating: Number(p.rating) || 0,
+      ratings: Number(p.userRatingCount) || 0,
+      mapsUrl: p.googleMapsUri || ""
+    };
+  }).filter((p) => p.name && p.ratings >= 100)
+    // Favor places that are both well rated and well reviewed.
+    .sort((a, b) => (b.rating + Math.log10(b.ratings) / 10) - (a.rating + Math.log10(a.ratings) / 10));
+}
+
+module.exports = { enabled, search, details, topRated };
