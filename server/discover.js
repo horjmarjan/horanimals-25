@@ -66,6 +66,7 @@ const FEEDS = {
       about: "The most played songs in the US this week." },
     { id: "apple-albums", type: "apple", source: "Apple Music", title: "Apple Music: top albums right now", pick: true,
       url: "https://rss.marketingtools.apple.com/api/v2/us/music/most-played/25/albums.json",
+      backup: "https://itunes.apple.com/us/rss/topalbums/limit=25/json",
       about: "The most played albums in the US this week." },
     { id: "pitchfork", type: "rss", source: "Pitchfork", title: "Pitchfork: new album reviews", url: "https://pitchfork.com/feed/feed-album-reviews/rss",
       backup: "https://pitchfork.com/rss/reviews/albums/",
