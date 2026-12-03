@@ -296,6 +296,7 @@ app.delete("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
 /* ------------------- places: addresses, photos, maps -------------------- */
 
 app.use("/api/places", require("./places")(auth, wrap));
+app.use("/api/discover", require("./discover")(auth, wrap));
 
 /* -------------------------------- data --------------------------------- */
 
