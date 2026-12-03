@@ -1195,7 +1195,20 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
   };
   var discCache = {};
 
-  function hasDiscovery(cat) { return !!(cat && GUIDES[cat.kind]); }
+  // Which set of guides fits a list. Uses the list's type, or guesses from its name
+  // when the type is missing (lists made before types existed, or "Anything else").
+  function discKind(cat) {
+    if (!cat) return "";
+    if (GUIDES[cat.kind]) return cat.kind;
+    var n = String(cat.name || "").toLowerCase();
+    if (/restaurant|dining|eat|food spot|brunch|pizza|sushi|taco/.test(n)) return "place";
+    if (/dessert|cocktail|drink|sweet|bak|cake|cookie/.test(n)) return "sweet";
+    if (/recipe|cook|dinner|meal|dish/.test(n)) return "recipe";
+    if (/travel|trip|destination|vacation|place to go|city|cities/.test(n)) return "trip";
+    if (/music|song|album|playlist|band|artist/.test(n)) return "song";
+    return "";
+  }
+  function hasDiscovery(cat) { return !!discKind(cat); }
 
   function onOurList(cat, title) {
     var t = String(title || "").trim().toLowerCase();
@@ -1207,10 +1220,10 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
   function prefillFrom(cat, sec, it) {
     var where = "Spotted in " + sec.source + (sec.pick ? "" : ": \"" + it.title + "\"") + ".";
     if (!sec.pick) return { title: "", link: it.link, notes: where };
-    if (cat.kind === "song") {
+    if (discKind(cat) === "song") {
       return { title: it.title, artist: it.artist || "", album: it.album || "", year: it.year || "", link: it.link, notes: where };
     }
-    if (cat.kind === "place") {
+    if (discKind(cat) === "place") {
       return { title: it.title, city: it.city || "", cuisine: it.cuisine || "", address: it.address || "",
         lat: typeof it.lat === "number" ? it.lat : null, lon: typeof it.lon === "number" ? it.lon : null,
         link: it.link, notes: where };
@@ -1239,7 +1252,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     app.appendChild(fresh);
     app.appendChild(sectionHead("The big guides"));
     var gg = el("div", { class: "disc-guides" });
-    (GUIDES[cat.kind] || []).forEach(function (g) {
+    (GUIDES[discKind(cat)] || []).forEach(function (g) {
       gg.appendChild(el("div", { class: "guide" }, [
         el("span", { class: "src", text: g.src }),
         el("h3", { text: g.name }),
@@ -1290,12 +1303,13 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       });
     }
 
-    var hit = discCache[cat.kind];
+    var dk = discKind(cat);
+    var hit = discCache[dk];
     if (hit && Date.now() - hit.at < 30 * 60 * 1000) { paint(hit.sections); return; }
     fresh.appendChild(sectionHead("Fresh picks"));
     fresh.appendChild(el("p", { class: "disc-note", text: "Pulling in the latest…" }));
-    api("GET", "/api/discover/" + encodeURIComponent(cat.kind)).then(function (j) {
-      discCache[cat.kind] = { at: Date.now(), sections: j.sections || [] };
+    api("GET", "/api/discover/" + encodeURIComponent(dk)).then(function (j) {
+      discCache[dk] = { at: Date.now(), sections: j.sections || [] };
       if (state.view.name === "discover" && state.view.id === cat.id) paint(j.sections || []);
     }).catch(function () {
       if (state.view.name === "discover" && state.view.id === cat.id) paint([]);
