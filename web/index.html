@@ -257,6 +257,8 @@ table.score tr.divider td{background:var(--paper);text-align:left;font-size:11px
 .hm-note{margin:0 8px 14px;font-size:14px;color:var(--ink-3);max-width:62ch}
 .hm-note .linkish{font-size:14px}
 li > .hm-note{list-style:none}
+.wa-note{margin:0;font-size:14.5px;line-height:1.5;color:var(--ink-2)}
+.wa-share{text-decoration:none}
 .how h3{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:18px;margin:0 0 4px;color:var(--ink)}
 .how p{margin:0;font-size:15px;line-height:1.5;color:var(--ink-2)}
 .how p + p{margin-top:8px}
@@ -479,6 +481,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     <nav class="cats" id="navCats"></nav>
     <div class="top-acts">
       <button class="whoami" id="howBtn" type="button">How it works</button>
+      <button class="whoami" id="waBtn" type="button">WhatsApp update</button>
       <button class="whoami" id="whoBtn">Signed in as <b id="whoName">a Horanimal</b></button>
     </div>
   </div>
@@ -2069,6 +2072,67 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
   }
   document.getElementById("whoBtn").addEventListener("click", openAccountDialog);
   document.getElementById("howBtn").addEventListener("click", function () { openHowItWorks(); });
+  document.getElementById("waBtn").addEventListener("click", function () { openWhatsAppUpdate(); });
+
+  // WhatsApp update: the server writes a fun recap of what changed; you check it, then
+  // tap Share and pick the family group in WhatsApp.
+  function openWhatsAppUpdate() {
+    var siteLink = location.origin + location.pathname;
+    var box = textarea("", "", 9);
+    box.disabled = true;
+    box.value = "Writing this week's update\u2026";
+    var note = el("p", { class: "wa-note", text: "" });
+    var shareBtn = el("a", { class: "btn primary wa-share", href: "#", target: "_blank", rel: "noopener", text: "Share to WhatsApp" });
+    var copyBtn = el("button", { class: "btn", type: "button", text: "Copy" });
+    var againBtn = el("button", { class: "btn", type: "button", text: "Write a new one" });
+
+    function fullText() { return box.value.trim() + "\n\n" + siteLink; }
+    function syncLink() { shareBtn.href = "https://wa.me/?text=" + encodeURIComponent(fullText()); }
+    box.addEventListener("input", syncLink);
+
+    function load(path, method) {
+      box.disabled = true;
+      againBtn.disabled = true;
+      api(method, path).then(function (j) {
+        box.value = j.text;
+        box.disabled = false;
+        againBtn.disabled = false;
+        note.textContent = j.ai
+          ? "Written by AI from what changed on the lists. Change anything you like before sharing."
+          : (j.aiAvailable ? "The AI writer is busy, so here's the plain version. Change anything you like." : "Here's the plain version. Change anything you like before sharing.");
+        syncLink();
+      }).catch(function (e) {
+        box.value = "";
+        againBtn.disabled = false;
+        note.textContent = e.message;
+      });
+    }
+
+    shareBtn.addEventListener("click", function () {
+      syncLink();
+      api("POST", "/api/digest/shared").catch(function () {});
+      toast("Pick the family group in WhatsApp. Next update covers what changes after now.");
+    });
+    copyBtn.addEventListener("click", function () {
+      var t = fullText();
+      (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject())
+        .then(function () { toast("Copied. Paste it into the family group."); },
+              function () { box.select(); toast("Select the text and copy it."); });
+    });
+    againBtn.addEventListener("click", function () { load("/api/digest/new", "POST"); });
+
+    openDialog("WhatsApp update", [
+      el("p", { class: "wa-note", text: "A recap of what's changed on the lists, with a nudge or two. Tap Share to WhatsApp and pick the family group." }),
+      box,
+      note
+    ], [
+      againBtn,
+      copyBtn,
+      shareBtn,
+      el("button", { class: "btn", value: "close", text: "Close" })
+    ]);
+    load("/api/digest", "GET");
+  }
 
   /* ---- How it works: the rules in plain words ---- */
 
