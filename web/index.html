@@ -395,18 +395,6 @@ footer.foot{border-top:1px solid var(--rule);padding:22px 0 40px;color:var(--ink
 figure.credited{margin:0}
 figure.credited .photo-credit{margin-top:4px;font-size:11px;line-height:1.35}
 
-/* ---------- sign in ---------- */
-body.signed-out nav.cats, body.signed-out .whoami, body.signed-out footer.foot{display:none}
-.signin{max-width:420px;margin:48px auto 60px;background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:26px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow)}
-.signin h1{font-family:Fraunces,Georgia,serif;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.02em;margin:0}
-.signin-lede{margin:0;color:var(--ink-2)}
-.signin-msg{margin:0;color:var(--clay);font-size:14px;min-height:1px}
-.signin-msg:empty{display:none}
-input[type=password]{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:9px 11px;width:100%}
-.fam-list{display:flex;flex-direction:column;border-top:1px solid var(--rule)}
-.fam-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 2px;border-bottom:1px solid var(--rule-soft)}
-.fam-who{flex:1;min-width:150px}
-.fam-acts{display:flex;gap:6px}
 /* ---------- discover ---------- */
 .disc-lede{margin:0 8px 18px;color:var(--ink-2);font-size:15px;max-width:66ch}
 .disc-guides{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));padding-bottom:10px}
@@ -428,6 +416,19 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
 .ditem .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .ditem .have{font-size:12px;font-weight:700;color:var(--pine)}
 .disc-note{margin:0 8px 14px;font-size:14px;color:var(--ink-3)}
+
+/* ---------- sign in ---------- */
+body.signed-out nav.cats, body.signed-out .whoami, body.signed-out footer.foot{display:none}
+.signin{max-width:420px;margin:48px auto 60px;background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:26px 24px;display:flex;flex-direction:column;gap:14px;box-shadow:var(--shadow)}
+.signin h1{font-family:Fraunces,Georgia,serif;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.02em;margin:0}
+.signin-lede{margin:0;color:var(--ink-2)}
+.signin-msg{margin:0;color:var(--clay);font-size:14px;min-height:1px}
+.signin-msg:empty{display:none}
+input[type=password]{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--rule);border-radius:8px;padding:9px 11px;width:100%}
+.fam-list{display:flex;flex-direction:column;border-top:1px solid var(--rule)}
+.fam-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 2px;border-bottom:1px solid var(--rule-soft)}
+.fam-who{flex:1;min-width:150px}
+.fam-acts{display:flex;gap:6px}
 </style>
 
 <header class="top">
@@ -2343,11 +2344,12 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     paintStrip();
 
     var credits = Object.assign({}, (entry && entry.photoCredits) || {});
-    var spot = seed && hasSpot(seed) ? { lat: seed.lat, lon: seed.lon, osmUrl: seed.osmUrl || "", wikidata: seed.wikidata || "" } : null;
+    var spot = entry && hasSpot(entry) ? { lat: entry.lat, lon: entry.lon, osmUrl: entry.osmUrl || "", wikidata: entry.wikidata || "" } : null;
     var addrIn = null, spotNote = null, finder = null;
     if (isPlaceKind(cat)) {
       addrIn = input(seed ? seed.address : "", "Filled in when you look it up, or type it");
       addrIn.setAttribute("name", "spot-line");
+      if (!spot && prefill && hasSpot(prefill)) spot = { lat: prefill.lat, lon: prefill.lon, osmUrl: "", wikidata: "" };
       spotNote = el("div", { class: "spot-note" });
       var paintSpot = function () {
         spotNote.textContent = "";
