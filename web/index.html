@@ -149,6 +149,12 @@ nav.cats button[aria-current="true"]{background:color-mix(in srgb,var(--gold) 34
 .cat-head{padding:26px 0 14px;display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap}
 .cat-head h1{font-family:Fraunces,Georgia,serif;font-weight:800;font-size:clamp(28px,4.4vw,40px);margin:6px 0 0;letter-spacing:-.02em;line-height:1.05}
 .cat-head .actions{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.cat-head .actions .add-more{white-space:pre}
+@media (max-width:560px){
+  .cat-head .actions{margin-left:0;width:100%;flex-wrap:nowrap;gap:6px}
+  .cat-head .actions .btn{padding:8px 10px;font-size:13.5px;white-space:nowrap}
+  .cat-head .actions .add-more{display:none}
+}
 
 /* ---------- budget ---------- */
 .budget{
@@ -1350,10 +1356,10 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
         el("h1", { text: cat.name })
       ]),
       el("div", { class: "actions" }, [
-        el("button", { class: "btn ghost sm", text: "List settings", onclick: function () { openCatForm(cat); } }),
         hasDiscovery(cat) ? el("button", { class: "btn", text: "Discover ideas", onclick: function () { go({ name: "discover", id: cat.id }); } }) : null,
         el("button", { class: "btn primary", onclick: function () { openEntryForm(cat, null); } },
-          [svgIcon(I.plus), document.createTextNode("Add a " + (kind.shortLabel || kind.label).toLowerCase())])
+          [svgIcon(I.plus), el("span", {}, ["Add", el("span", { class: "add-more", text: " a " + (kind.shortLabel || kind.label).toLowerCase() })])]),
+        el("button", { class: "btn ghost", text: "List settings", onclick: function () { openCatForm(cat); } })
       ])
     ]));
 
