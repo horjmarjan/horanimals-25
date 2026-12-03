@@ -64,9 +64,15 @@ header.top{position:sticky;top:0;z-index:40;background:var(--paper);border-botto
    push the header flush to the screen edge on phones */
 .topbar{display:flex;align-items:center;gap:18px;min-height:62px;flex-wrap:wrap;padding:6px 20px;--seal:62px}
 body.on-home .topbar{--seal:112px}
-/* the family drawing, in a hairline circle the logo's size, a third of the screen to the right of the logo */
-.hdr-art{height:var(--seal);width:var(--seal);margin-left:calc(33vw - 18px);display:block;box-sizing:border-box;
-  border:1px solid rgba(0,0,0,.4);border-radius:50%;filter:var(--ink-art);transition:height .2s ease,width .2s ease}
+/* the wide family drawing with the logo (15% bigger) at its top-left edge,
+   with the family drawn in front of it */
+.hero-art{position:relative;display:block;padding:0}
+.hero-pic{position:relative;z-index:2;display:block;height:calc(var(--seal) * 2);width:auto;filter:var(--ink-art);pointer-events:none}
+.hero-art .mark{position:absolute;left:0;top:calc(15px - var(--seal) * .17);z-index:0}
+.hero-art .mark .seal-svg{width:calc(var(--seal) * 1.15);height:calc(var(--seal) * 1.15)}
+/* a solid paper-coloured shape of the family, so the people sit in front of the logo */
+.hero-fill{position:absolute;inset:0;z-index:1;background:var(--paper);pointer-events:none;
+  -webkit-mask:url(family-lineart-fill.png) center/100% 100% no-repeat;mask:url(family-lineart-fill.png) center/100% 100% no-repeat}
 .mark{
   display:flex;align-items:center;gap:0;cursor:pointer;background:none;border:0;padding:0;
   /* sized by --seal on .topbar, shared with the family drawing */
@@ -419,10 +425,13 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
 
 <header class="top">
   <div class="wrap topbar">
-    <button class="mark" id="homeBtn" title="Back to all lists" aria-label="Horanimals 25 - back to all lists">
+    <div class="hero-art">
+      <div class="hero-fill" aria-hidden="true"></div>
+      <img class="hero-pic" src="family-lineart-wide.png" alt="The four of us, drawn in line art" width="706" height="560">
+      <button class="mark" id="homeBtn" title="Back to all lists" aria-label="Horanimals 25 - back to all lists">
       <svg class="seal-svg" viewBox="0 0 120 120" aria-hidden="true" focusable="false"><defs><path id="sealarc-hdr" fill="none" d="M17.00 60 A43 43 0 0 1 103.00 60"/></defs><g class="seal-laurel" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M55.61 101.77L54.28 101.61L52.95 101.40L51.63 101.16L50.31 100.87L49.01 100.54L47.72 100.16L46.44 99.75L45.18 99.30L43.93 98.80L42.69 98.27L41.48 97.70L40.28 97.08L39.11 96.43L37.95 95.75L36.82 95.02L35.71 94.26L34.63 93.47L33.57 92.64L32.54 91.78L31.54 90.88L30.56 89.96L29.62 89.00L28.71 88.01L27.83 87.00L26.98 85.95L26.17 84.88L25.39 83.79L24.64 82.67L23.94 81.53L23.27 80.36L22.63 79.18L22.04 77.97L21.48 76.75L20.97 75.51L20.49 74.25L20.06 72.98"/><path d="M51.78 101.19 Q43.28 100.00 38.74 109.57 Q49.33 109.42 51.78 101.19 Z"/><path d="M41.72 97.81 Q34.54 94.84 28.39 102.19 Q37.71 104.47 41.72 97.81 Z"/><path d="M32.82 92.02 Q27.27 87.83 20.29 92.83 Q27.85 96.89 32.82 92.02 Z"/><path d="M25.66 84.19 Q21.84 79.38 14.78 82.10 Q20.34 87.24 25.66 84.19 Z"/><path d="M20.70 74.80 Q18.54 69.94 12.01 70.69 Q15.56 76.21 20.70 74.80 Z"/></g><g transform="translate(120,0) scale(-1,1)"><path d="M55.61 101.77L54.28 101.61L52.95 101.40L51.63 101.16L50.31 100.87L49.01 100.54L47.72 100.16L46.44 99.75L45.18 99.30L43.93 98.80L42.69 98.27L41.48 97.70L40.28 97.08L39.11 96.43L37.95 95.75L36.82 95.02L35.71 94.26L34.63 93.47L33.57 92.64L32.54 91.78L31.54 90.88L30.56 89.96L29.62 89.00L28.71 88.01L27.83 87.00L26.98 85.95L26.17 84.88L25.39 83.79L24.64 82.67L23.94 81.53L23.27 80.36L22.63 79.18L22.04 77.97L21.48 76.75L20.97 75.51L20.49 74.25L20.06 72.98"/><path d="M51.78 101.19 Q43.28 100.00 38.74 109.57 Q49.33 109.42 51.78 101.19 Z"/><path d="M41.72 97.81 Q34.54 94.84 28.39 102.19 Q37.71 104.47 41.72 97.81 Z"/><path d="M32.82 92.02 Q27.27 87.83 20.29 92.83 Q27.85 96.89 32.82 92.02 Z"/><path d="M25.66 84.19 Q21.84 79.38 14.78 82.10 Q20.34 87.24 25.66 84.19 Z"/><path d="M20.70 74.80 Q18.54 69.94 12.01 70.69 Q15.56 76.21 20.70 74.80 Z"/></g></g><g class="seal-dot"><path d="M16.57 59.30 L19.67 62.40 L16.57 65.50 L13.47 62.40 Z"/><path d="M103.43 59.30 L106.53 62.40 L103.43 65.50 L100.33 62.40 Z"/></g><text class="seal-name" font-size="17" text-anchor="middle" letter-spacing="1.4"><textPath href="#sealarc-hdr" startOffset="50%">HORANIMALS</textPath></text><text class="seal-num" x="60" y="75.40" text-anchor="middle" font-size="44">25</text></svg>
-    </button>
-    <img class="hdr-art" src="family-lineart-circle.png" alt="The four of us, drawn in line art" width="360" height="360">
+      </button>
+    </div>
     <nav class="cats" id="navCats"></nav>
     <button class="whoami" id="whoBtn">Signed in as <b id="whoName">a Horanimal</b></button>
   </div>
