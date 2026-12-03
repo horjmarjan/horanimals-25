@@ -318,6 +318,12 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--pine);outline-of
 .photostrip .pchip button{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:50%;border:0;background:rgba(12,14,19,.72);color:#fff;cursor:pointer;font-size:13px;line-height:1}
 .addphoto{width:84px;height:84px;border:1px dashed var(--rule);border-radius:8px;background:none;cursor:pointer;color:var(--ink-3);font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:3px}
 .addphoto:hover{border-color:var(--ink-3);color:var(--ink)}
+.photodrop{border:2px dashed transparent;border-radius:12px;padding:8px 10px 10px;margin:-4px -12px -12px;transition:border-color .15s,background .15s}
+.photodrop .drop-tip{margin:10px 0 0;font-size:12.5px;color:var(--ink-3)}
+.photodrop .drop-tip .tap{display:none}
+@media (hover:none),(pointer:coarse){.photodrop .drop-tip .drag{display:none}.photodrop .drop-tip .tap{display:inline}}
+.photodrop.over{border-color:var(--clay);background:color-mix(in srgb,var(--clay) 8%,transparent)}
+.photodrop.over .drop-tip{color:var(--clay);font-weight:700}
 .kindpick{display:flex;gap:8px;flex-wrap:wrap}
 .kindpick button{border:1px solid var(--rule);background:var(--paper);border-radius:8px;padding:9px 12px;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--ink-2)}
 .kindpick button[aria-pressed="true"]{border-color:var(--pine);background:var(--pine-wash);color:var(--ink)}
@@ -1935,7 +1941,52 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
   /* ============================ dialogs ============================ */
 
   var dlg = document.getElementById("dlg");
+  // Drag-and-drop photos: while the add/edit pick form is open, photo files
+  // dropped anywhere on it go into its Photos row. Other dialogs set this to null.
+  var photoDrop = null;
+  function hasFiles(ev) {
+    var t = ev.dataTransfer && ev.dataTransfer.types;
+    return !!t && Array.prototype.indexOf.call(t, "Files") !== -1;
+  }
+  var dragDepth = 0;
+  function dropHighlight(on) { if (photoDrop) photoDrop.zone.classList.toggle("over", on); }
+  document.addEventListener("dragenter", function (ev) {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    if (photoDrop && dlg.open) { dragDepth++; dropHighlight(true); }
+  });
+  document.addEventListener("dragleave", function (ev) {
+    if (!hasFiles(ev)) return;
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (!dragDepth) dropHighlight(false);
+  });
+  // without this, a file dropped on the page makes the browser open it and the form is lost
+  document.addEventListener("dragover", function (ev) {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = photoDrop && dlg.open ? "copy" : "none";
+  });
+  document.addEventListener("drop", function (ev) {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    dragDepth = 0; dropHighlight(false);
+    if (!photoDrop || !dlg.open) return;
+    photoDrop.add(Array.prototype.slice.call(ev.dataTransfer.files || []));
+    photoDrop.zone.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+  // pasting a copied picture (Cmd/Ctrl+V) into the form adds it too
+  document.addEventListener("paste", function (ev) {
+    if (!photoDrop || !dlg.open || !ev.clipboardData) return;
+    var files = Array.prototype.slice.call(ev.clipboardData.files || []).filter(isImageFile);
+    if (!files.length) return;
+    ev.preventDefault();
+    photoDrop.add(files);
+  });
+  function isImageFile(f) {
+    return /^image\//.test(f.type || "") || /\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(f.name || "");
+  }
   function openDialog(title, bodyNodes, footNodes) {
+    photoDrop = null;
     dlg.textContent = "";
     dlg.appendChild(el("form", { method: "dialog", style: "margin:0" }, [
       el("div", { class: "dlg-head" }, [el("h2", { text: title })]),
@@ -2413,6 +2464,11 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     fileIn.addEventListener("change", function () {
       var files = Array.prototype.slice.call(fileIn.files || []);
       fileIn.value = "";
+      addFiles(files);
+    });
+    function addFiles(all) {
+      var files = all.filter(isImageFile);
+      if (all.length && !files.length) { toast("Only photos can go here. Try a JPG or PNG."); return; }
       files.forEach(function (f) {
         if (draftPhotos.length >= 6) { toast("Six photos per pick is the limit."); return; }
         var ph = { id: id(), existing: false, thumb: null, full: null, pending: true };
@@ -2426,7 +2482,14 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
           toast("That photo wouldn't load. Try a JPG or PNG.");
         });
       });
-    });
+    }
+    var photoZone = el("div", { class: "photodrop" }, [
+      strip,
+      el("p", { class: "drop-tip" }, [
+        el("span", { class: "drag", text: "Drag photos from your computer anywhere onto this form, or click + Photo." }),
+        el("span", { class: "tap", text: "Tap + Photo to choose from your photos or take one." })
+      ])
+    ]);
     function paintStrip() {
       strip.textContent = "";
       draftPhotos.forEach(function (p, idx) {
@@ -2546,7 +2609,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       body.push(field("Ingredients", ingIn, "one per line"));
       body.push(field(kind.methodLabel || "Method", stepsIn, "one step per line — they get numbered"));
     }
-    body.push(field("Photos", strip, "the first one leads the page"));
+    body.push(field("Photos", photoZone, "the first one leads the page"));
     body.push(el("div", { class: "grid2" }, [
       field(kind.linkLabel || "Link", linkIn),
       field("Video link", videoIn, "YouTube, Vimeo, Drive or iCloud")
@@ -2634,6 +2697,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     }
 
     openDialog(isNew ? "Add a " + (kind.shortLabel || kind.label).toLowerCase() : "Edit " + (entry.title || "pick"), body, foot);
+    photoDrop = { zone: photoZone, add: addFiles };
     setTimeout(function () { titleIn.focus(); }, 30);
   }
 
