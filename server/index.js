@@ -469,6 +469,7 @@ app.delete("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
 
 app.use("/api/places", require("./places")(auth, wrap));
 app.use("/api/discover", require("./discover")(auth, wrap));
+app.use("/api/digest", require("./digest")(pool, auth, wrap));
 
 /* ------------------------------- backups -------------------------------- */
 
