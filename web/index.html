@@ -98,6 +98,7 @@ nav.cats button{
   box-shadow:inset 0 1px 0 rgba(255,255,255,.35);transition:background .15s ease,border-color .15s ease}
 nav.cats button:hover{background:color-mix(in srgb,var(--gold) 20%,transparent);border-color:color-mix(in srgb,var(--gold) 50%,transparent)}
 nav.cats button[aria-current="true"]{background:color-mix(in srgb,var(--gold) 34%,transparent);border-color:color-mix(in srgb,var(--gold) 70%,transparent)}
+.top-acts{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .whoami{background:none;border:1px solid var(--rule);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--ink-2);cursor:pointer;white-space:nowrap}
 .whoami:hover{border-color:var(--ink-3);color:var(--ink)}
 .whoami b{font-weight:700;color:var(--ink)}
@@ -370,6 +371,7 @@ footer.foot{border-top:1px solid var(--rule);padding:22px 0 40px;color:var(--ink
   .row-tools .grip{display:none}
   .slot{grid-template-columns:38px 1fr;padding:10px 4px}
   nav.cats{margin-left:0;order:3;width:100%}
+  .top-acts{flex-direction:row;flex-wrap:wrap;align-items:center}
 }
 
 
@@ -441,8 +443,10 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       </button>
     </div>
     <nav class="cats" id="navCats"></nav>
-    <button class="whoami" id="howBtn" type="button">How it works</button>
-    <button class="whoami" id="whoBtn">Signed in as <b id="whoName">a Horanimal</b></button>
+    <div class="top-acts">
+      <button class="whoami" id="howBtn" type="button">How it works</button>
+      <button class="whoami" id="whoBtn">Signed in as <b id="whoName">a Horanimal</b></button>
+    </div>
   </div>
 </header>
 
