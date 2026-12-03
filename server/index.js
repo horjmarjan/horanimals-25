@@ -299,7 +299,7 @@ async function adminCount(client) {
 // Moves everything credited to fromName over to toName.
 // Ballots: where both people spent points on the same list, toName's points win
 // (so nobody ends up over 25 on a list); lists only fromName voted on come across.
-async function moveData(client, fromName, toName) {
+async function moveData(client, fromName, toName, preferFrom) {
   const fromId = slug(fromName), toId = slug(toName);
   const changed = new Set();
   const swap = (v) => (sameName(v, fromName) ? toName : v);
@@ -341,9 +341,12 @@ async function moveData(client, fromName, toName) {
   }
   if (from) {
     const to = (await client.query("SELECT data FROM docs WHERE collection = 'votes' AND id = $1", [toId])).rows[0];
-    const keep = Object.assign({}, (to && to.data.points) || {});
+    // "winner" keeps their points on any list both people voted on; the other fills in the rest.
+    const toPts = (to && to.data.points) || {}, fromPts = from.data.points || {};
+    const [winPts, losePts] = preferFrom ? [fromPts, toPts] : [toPts, fromPts];
+    const keep = Object.assign({}, winPts);
     const keptCats = new Set(Object.keys(keep).filter((e) => keep[e] > 0).map((e) => catOf[e] || "?" + e));
-    for (const [eid, n] of Object.entries(from.data.points || {})) {
+    for (const [eid, n] of Object.entries(losePts)) {
       const cat = catOf[eid] || "?" + eid;
       if (!keptCats.has(cat) && !(eid in keep)) keep[eid] = n;
     }
@@ -426,6 +429,52 @@ app.patch("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
   res.json({ user: publicUser(out.user) });
 }));
 
+// Names that show up on the lists (ballots or "Jim's pick") but have no account,
+// for example points carried over from the original version of the site.
+async function leftoverNames(db) {
+  const users = (await db.query("SELECT display_name FROM users")).rows.map((u) => slug(u.display_name));
+  const found = new Map();
+  const note = (name, key) => {
+    const id = slug(name);
+    if (!id || users.includes(id)) return;
+    const f = found.get(id) || { name: String(name), ballot: false, points: 0, picks: 0 };
+    if (key === "ballot") f.ballot = true; else f[key]++;
+    found.set(id, f);
+  };
+  for (const r of (await db.query("SELECT id, data FROM docs WHERE collection = 'votes'")).rows) {
+    note(r.data.name || r.id, "ballot");
+    const f = found.get(slug(r.data.name || r.id));
+    if (f) f.points = Object.values(r.data.points || {}).reduce((a, n) => a + (Number(n) || 0), 0);
+  }
+  for (const r of (await db.query("SELECT data FROM docs WHERE collection = 'entries'")).rows) {
+    if (r.data.addedBy) note(r.data.addedBy, "picks");
+  }
+  return Array.from(found.values());
+}
+
+app.get("/api/admin/leftover-names", auth, adminOnly, wrap(async (req, res) => {
+  res.json({ names: await leftoverNames(pool) });
+}));
+
+// Hand a leftover name's picks and points to an account (or erase its points).
+app.post("/api/admin/leftover-names/combine", auth, adminOnly, wrap(async (req, res) => {
+  const name = String(req.body.name || "");
+  const out = await inTransaction(async (client) => {
+    const left = (await leftoverNames(client)).find((n) => sameName(n.name, name));
+    if (!left) refuse(404, "That name isn't on the lists any more.");
+    if (req.body.erase) {
+      await client.query("DELETE FROM docs WHERE collection = 'votes' AND id = $1", [slug(left.name)]);
+      return { changed: new Set(["votes"]), to: null };
+    }
+    if (!/^\d{1,9}$/.test(String(req.body.toUserId))) refuse(400, "Pick whose account it should go to.");
+    const t = (await client.query("SELECT * FROM users WHERE id = $1", [req.body.toUserId])).rows[0];
+    if (!t) refuse(400, "Pick whose account it should go to.");
+    const changed = await moveData(client, left.name, t.display_name, !!req.body.preferLeftover);
+    return { changed, to: t };
+  });
+  res.json({ ok: true, to: out.to ? publicUser(out.to) : null });
+}));
+
 app.post("/api/users/:id/password", auth, adminOnly, wrap(async (req, res) => {
   const err = checkPassword(req.body.password);
   if (err) return res.status(400).json({ error: err });
@@ -453,7 +502,7 @@ app.delete("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
     if (body.moveTo !== undefined && body.moveTo !== null && body.moveTo !== "") {
       const t = (await client.query("SELECT * FROM users WHERE id = $1", [body.moveTo])).rows[0];
       if (!t || String(t.id) === String(u.id)) refuse(400, "Pick someone else to hand their picks and points to.");
-      changed = await moveData(client, u.display_name, t.display_name);
+      changed = await moveData(client, u.display_name, t.display_name, !!body.preferRemoved);
       movedTo = t;
     } else if (body.eraseVotes) {
       const r = await client.query("DELETE FROM docs WHERE collection = 'votes' AND id = $1", [slug(u.display_name)]);

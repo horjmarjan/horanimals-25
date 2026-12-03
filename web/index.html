@@ -415,6 +415,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
 .fam-acts{display:flex;gap:6px}
 .fam-badge{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:999px;background:var(--surface-2);border:1px solid var(--rule);font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);vertical-align:2px}
 .fam-check{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--rule);border-radius:10px;cursor:pointer;font-size:15px;line-height:1.45}
+.field .fam-check{font-size:15px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--ink)}
 .fam-check input{margin-top:4px;flex:none;width:17px;height:17px;accent-color:var(--pine)}
 .btn.primary.danger-fill{background:var(--clay);border-color:var(--clay);color:#fff}
 </style>
@@ -2688,6 +2689,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
 
   function openFamilyDialog() {
     var listBox = el("div", { class: "fam-list" }, [el("p", { class: "count", text: "Loading…" })]);
+    var leftBox = el("div", {});
     var nameIn = input("", "Tracy");
     var userIn = input("", "tracy");
     userIn.setAttribute("autocapitalize", "none");
@@ -2696,8 +2698,38 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     nameIn.addEventListener("input", function () { if (!userIn.dataset.touched) userIn.value = slug(nameIn.value).replace(/-/g, ""); });
     userIn.addEventListener("input", function () { userIn.dataset.touched = "1"; });
 
+    function loadLeftovers(users) {
+      api("GET", "/api/admin/leftover-names").then(function (j) {
+        leftBox.textContent = "";
+        if (!j.names.length) return;
+        var rows = el("div", { class: "fam-list" });
+        j.names.forEach(function (n) {
+          var bits = [];
+          if (n.points) bits.push(n.points + " points");
+          if (n.picks) bits.push(n.picks + (n.picks === 1 ? " pick" : " picks"));
+          rows.appendChild(el("div", { class: "fam-row" }, [
+            el("div", { class: "fam-who" }, [
+              el("b", { text: n.name }),
+              el("span", { class: "fam-badge", text: "No account" }),
+              el("div", { class: "count", text: bits.join(" · ") || "On the scorecard" })
+            ]),
+            el("div", { class: "fam-acts" }, [
+              el("button", { class: "btn sm", type: "button", text: "Combine…", onclick: function (ev) {
+                ev.preventDefault();
+                openCombineLeftoverDialog(n, users);
+              } })
+            ])
+          ]));
+        });
+        leftBox.appendChild(el("h3", { class: "sub mt", style: "margin-bottom:4px", text: "Names on the lists without an account" }));
+        leftBox.appendChild(el("p", { class: "count", style: "margin:0 0 8px", text: "These come from points or picks saved under a name nobody signs in with (like the original version of the site). Combine them into the right person so the scorecard shows them once." }));
+        leftBox.appendChild(rows);
+      }).catch(function () {});
+    }
+
     function load() {
       api("GET", "/api/family").then(function (j) {
+        loadLeftovers(j.users);
         listBox.textContent = "";
         j.users.forEach(function (f) {
           var me = state.user && f.id === state.user.id;
@@ -2726,6 +2758,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     openDialog("Family accounts", [
       el("p", { style: "margin:0;color:var(--ink-2);font-size:15px", text: "Everyone gets their own sign-in. Make their account here, then tell them their username and password. They can change the password themselves after." }),
       listBox,
+      leftBox,
       el("h3", { class: "sub mt", style: "margin-bottom:0", text: "Add someone" }),
       el("div", { class: "grid3" }, [field("Name", nameIn), field("Username", userIn), field("Starting password", pwIn)]),
       msg
@@ -2795,6 +2828,61 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
           if (me && pw) { toast("Password changed. Please sign in again."); setTimeout(signOut, 1400); return; }
           if (me && (changes.displayName || changes.isAdmin === false)) { location.reload(); return; }
           toast(pw ? "Saved. Let " + (nameIn.value.trim() || f.displayName) + " know their new password." : "Saved.");
+          refreshFamily();
+          openFamilyDialog();
+        }).catch(function (e) { msg.textContent = e.message; btn.disabled = false; });
+      } })
+    ]);
+  }
+
+  // Admin: hand a name that has no account (its picks and points) to someone who does.
+  function openCombineLeftoverDialog(n, users) {
+    var target = state.user ? state.user.id : (users[0] && users[0].id);
+    var pick = el("select", {}, users.map(function (u) {
+      var o = el("option", { value: String(u.id), text: u.displayName + " (" + u.username + ")" });
+      if (u.id === target) o.selected = true;
+      return o;
+    }));
+    var keep = "leftover";
+    var keepBox = el("div", { style: "display:flex;flex-direction:column;gap:8px" });
+    function keepOption(val, label) {
+      var r = el("input", { type: "radio", name: "keepPts", value: val });
+      r.checked = keep === val;
+      r.addEventListener("change", function () { keep = val; });
+      return el("label", { class: "fam-check" }, [r, el("span", { text: label })]);
+    }
+    function drawKeep() {
+      var who = (users.filter(function (u) { return String(u.id) === pick.value; })[0] || {}).displayName || "their";
+      keepBox.textContent = "";
+      keepBox.appendChild(keepOption("leftover", "Keep " + possessive(n.name) + " points"));
+      keepBox.appendChild(keepOption("account", "Keep " + possessive(who) + " points"));
+    }
+    pick.addEventListener("change", drawKeep);
+    drawKeep();
+    var msg = errLine();
+    openDialog("Combine " + n.name, [
+      el("p", { style: "margin:0;color:var(--ink-2);font-size:15px", text: "Everything under the name " + n.name + " (picks, visits and points) moves to the account you choose, and " + n.name + " leaves the scorecard." }),
+      field("Move it to", pick),
+      field("If both have points on the same list", keepBox, "only one set can stay, so nobody goes over 25"),
+      msg
+    ], [
+      el("button", { class: "btn", type: "button", text: "Back", onclick: function (ev) { ev.preventDefault(); openFamilyDialog(); } }),
+      el("button", { class: "btn danger", type: "button", text: "Just erase " + possessive(n.name) + " points", onclick: function (ev) {
+        ev.preventDefault();
+        if (!window.confirm("Erase the points saved under " + n.name + "? Picks stay on the lists.")) return;
+        api("POST", "/api/admin/leftover-names/combine", { name: n.name, erase: true }).then(function () {
+          toast(possessive(n.name) + " points are erased.");
+          refreshFamily();
+          openFamilyDialog();
+        }).catch(function (e) { msg.textContent = e.message; });
+      } }),
+      el("button", { class: "btn primary", type: "button", text: "Combine", onclick: function (ev) {
+        ev.preventDefault();
+        msg.textContent = "";
+        var btn = ev.currentTarget;
+        btn.disabled = true;
+        api("POST", "/api/admin/leftover-names/combine", { name: n.name, toUserId: Number(pick.value), preferLeftover: keep === "leftover" }).then(function (j) {
+          toast(n.name + " is combined into " + j.to.displayName + ".");
           refreshFamily();
           openFamilyDialog();
         }).catch(function (e) { msg.textContent = e.message; btn.disabled = false; });
