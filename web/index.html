@@ -424,6 +424,36 @@ footer.foot{border-top:1px solid var(--rule);padding:22px 0 40px;color:var(--ink
 .finder-pic:hover{border-color:var(--ink-3)}
 .finder-pic[aria-pressed="true"]{border-color:var(--pine)}
 .finder-pic[aria-pressed="true"]::after{content:"Added";position:absolute;left:4px;bottom:4px;background:var(--pine);color:#fff;font-size:11px;font-weight:700;padding:1px 6px;border-radius:4px}
+.song-hit{display:flex;gap:10px;align-items:center;text-align:left;background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:7px 9px;cursor:pointer;width:100%}
+.song-hit:hover{border-color:var(--pine)}
+.song-hit img,.song-hit .noart{width:46px;height:46px;border-radius:5px;object-fit:cover;flex:none;background:var(--surface-2)}
+.song-hit .txt{display:flex;flex-direction:column;gap:1px;min-width:0}
+.song-hit b{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song-hit span{font-size:13px;color:var(--ink-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.song-picked{display:flex;gap:12px;align-items:center;background:var(--surface);border:1px solid var(--pine);border-radius:8px;padding:9px 11px}
+.song-picked img{width:64px;height:64px;border-radius:6px;object-fit:cover;flex:none}
+.song-picked .txt{display:flex;flex-direction:column;gap:2px;font-size:13.5px;color:var(--ink-2);min-width:0}
+.song-picked b{font-size:15.5px;color:var(--ink)}
+.record{display:grid;grid-template-columns:minmax(0,220px) minmax(0,1fr);gap:22px;margin:24px 0 0;background:var(--surface);border:1px solid var(--rule);border-radius:var(--radius);padding:18px}
+.record .cover{width:100%;aspect-ratio:1/1;border-radius:8px;object-fit:cover;background:var(--surface-2);box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.record .facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px 18px;margin:0 0 14px}
+.record .facts .v{font-family:Fraunces,Georgia,serif;font-size:17px;font-weight:600;margin-top:2px;line-height:1.3}
+.record audio{width:100%;max-width:420px;height:36px;margin:2px 0 10px}
+.record .about{margin:6px 0 0;font-size:14.5px;line-height:1.55;color:var(--ink-2)}
+.record .src{font-size:12px;color:var(--ink-3);margin-top:8px}
+.tracks{margin:24px 0 0}
+.tracks ol{list-style:none;margin:0;padding:0;border:1px solid var(--rule);border-radius:var(--radius);background:var(--surface);overflow:hidden}
+.tracks li{display:flex;gap:12px;align-items:center;padding:9px 14px;border-top:1px solid var(--rule);font-size:15px}
+.tracks li:first-child{border-top:0}
+.tracks li .n{width:26px;color:var(--ink-3);font-variant-numeric:tabular-nums;text-align:right;flex:none}
+.tracks li .t{flex:1;min-width:0}
+.tracks li .d{color:var(--ink-3);font-variant-numeric:tabular-nums;font-size:13.5px}
+.tracks li.this{background:var(--paper);font-weight:700}
+.tracks li.this .t::after{content:"  ← this pick";font-weight:600;color:var(--pine);font-size:12.5px}
+.tracks li.onlist .t::after{content:"  · on our list";font-weight:600;color:var(--clay);font-size:12.5px}
+.tracks .play{background:none;border:1px solid var(--rule);border-radius:999px;width:28px;height:28px;cursor:pointer;color:var(--ink-2);flex:none;font-size:11px;line-height:1}
+.tracks .play[aria-pressed="true"]{background:var(--pine);border-color:var(--pine);color:#fff}
+@media (max-width:640px){.record{grid-template-columns:1fr}.record .cover{max-width:260px}}
 .addr-box{display:flex;flex-direction:column;gap:6px}
 .spot-note{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--ink-3)}
 .spot-note .on{color:var(--pine);font-weight:600}
@@ -1852,7 +1882,8 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       el("div", { style: "display:flex;gap:8px;margin-top:14px;flex-wrap:wrap" }, headActions)
     ]));
 
-    if ((e.photoIds || []).length || e.thumb) {
+    // Songs show their picture (usually the album cover) square, inside the record panel below.
+    if (cat.kind !== "song" && ((e.photoIds || []).length || e.thumb)) {
       var hero = el("img", { class: "hero", alt: e.title || "" });
       if (e.thumb) hero.src = e.thumb;
       app.appendChild(hero);
@@ -1891,6 +1922,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     }
 
     if (isPlaceKind(cat) && (e.address || hasSpot(e) || cat.kind === "place")) app.appendChild(placeSection(cat, e));
+    if (cat.kind === "song") app.appendChild(songSections(cat, e));
 
     var body = el("div", { class: "entry-body" + (kind.recipeFields ? " recipe" : "") });
 
@@ -2537,6 +2569,270 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     };
   }
 
+  /* ============================ songs ============================ */
+
+  function fmtLength(ms) {
+    if (!ms) return "";
+    var s = Math.round(ms / 1000);
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+  function fmtDay(d) {
+    if (!d) return "";
+    if (/^\d{4}$/.test(d)) return d;
+    var dt = new Date(d + "T12:00:00");
+    if (isNaN(dt)) return d;
+    return dt.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  }
+  function fetchCover(url) {
+    return fetch(API + "/api/music/art?url=" + encodeURIComponent(url), { headers: { Authorization: "Bearer " + token } })
+      .then(function (r) { if (!r.ok) throw new Error("cover"); return r.blob(); })
+      .then(function (b) { return new File([b], "cover", { type: b.type || "image/jpeg" }); });
+  }
+
+  // Only one preview plays at a time, anywhere on the page.
+  var nowPlaying = null;
+  function playPreview(url, btn) {
+    if (nowPlaying) {
+      var same = nowPlaying.url === url;
+      nowPlaying.audio.pause();
+      if (nowPlaying.btn) nowPlaying.btn.setAttribute("aria-pressed", "false");
+      nowPlaying = null;
+      if (same) return;
+    }
+    var a = new Audio(url);
+    nowPlaying = { url: url, audio: a, btn: btn };
+    if (btn) btn.setAttribute("aria-pressed", "true");
+    a.addEventListener("ended", function () { if (btn) btn.setAttribute("aria-pressed", "false"); if (nowPlaying && nowPlaying.audio === a) nowPlaying = null; });
+    a.play().catch(function () { if (btn) btn.setAttribute("aria-pressed", "false"); });
+  }
+  function stopPreview() { if (nowPlaying) { nowPlaying.audio.pause(); nowPlaying = null; } }
+
+  // The "Look it up" panel for songs: finds matches as you type.
+  function songFinder(hooks) {
+    var qIn = input("", "Start typing a song, like Once in a Lifetime Talking Heads");
+    qIn.setAttribute("enterkeyhint", "search");
+    var results = el("div", { class: "finder-results" });
+    var picked = el("div", { class: "finder-results" });
+    var coverBox = el("div", { class: "finder-photos" });
+    var note = el("p", { class: "finder-note" });
+    var timer = null, seq = 0, lastQ = "";
+
+    function search(force) {
+      var q = qIn.value.trim();
+      if (q.length < 3) { results.textContent = ""; note.textContent = ""; return; }
+      if (q === lastQ && !force) return;
+      lastQ = q;
+      var mine = ++seq;
+      note.textContent = "Looking…";
+      api("GET", "/api/music/search?" + new URLSearchParams({ q: q }).toString()).then(function (j) {
+        if (mine !== seq) return;
+        results.textContent = "";
+        note.textContent = j.songs.length ? "Tap the right one:" : "Nothing found yet. Try adding the artist's name.";
+        j.songs.forEach(function (s) {
+          results.appendChild(el("button", { type: "button", class: "song-hit", onclick: function (ev) {
+            ev.preventDefault();
+            choose(s);
+          } }, [
+            s.artThumb ? el("img", { src: s.artThumb, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : el("span", { class: "noart" }),
+            el("span", { class: "txt" }, [
+              el("b", { text: s.title }),
+              el("span", { text: [s.artist, s.album, s.year].filter(Boolean).join(" · ") })
+            ])
+          ]));
+        });
+      }).catch(function (e) {
+        if (mine !== seq) return;
+        note.textContent = e.message;
+      });
+    }
+
+    function choose(s) {
+      stopPreview();
+      results.textContent = "";
+      note.textContent = "";
+      picked.textContent = "";
+      var facts = el("span", { text: "Finding when it was recorded…" });
+      var albumLine = el("span", { text: [s.artist, s.album].filter(Boolean).join(" · ") });
+      var play = s.previewUrl ? el("button", { type: "button", class: "linkish", text: "▶ Play a 30-second preview", onclick: function (ev) {
+        ev.preventDefault(); playPreview(s.previewUrl, null);
+      } }) : null;
+      picked.appendChild(el("div", { class: "song-picked" }, [
+        s.art ? el("img", { src: s.artThumb || s.art, alt: "", referrerpolicy: "no-referrer" }) : null,
+        el("div", { class: "txt" }, [
+          el("b", { text: s.title }),
+          albumLine,
+          el("span", { text: "Released " + (fmtDay(s.releaseDate) || "date unknown") }),
+          facts, play
+        ])
+      ]));
+      hooks.pick(s);
+      coverBox.textContent = "";
+      coverBox.appendChild(el("p", { class: "finder-note", text: "Finding album covers…" }));
+      var qs = new URLSearchParams({ title: s.title, artist: s.artist });
+      if (s.collectionId) qs.set("collectionId", s.collectionId);
+      if (s.mbRelease) qs.set("mbRelease", s.mbRelease);
+      api("GET", "/api/music/details?" + qs.toString()).then(function (d) {
+        var ab = d.about || {};
+        var bits = [];
+        if (ab.recorded) bits.push("Recorded " + ab.recorded);
+        if (ab.studio) bits.push("at " + ab.studio);
+        facts.textContent = bits.length ? bits.join(" ") : "No recording date on record.";
+        if (d.album && d.album.tracks && d.album.tracks.length) {
+          facts.textContent += " · " + d.album.tracks.length + " songs on the album";
+        }
+        var o = d.original;
+        if (o) {
+          // Wikipedia says it first came out on another album that Apple also has: use that one.
+          s = Object.assign({}, s, { album: o.album, year: o.year || s.year, collectionId: o.collectionId, art: o.art, artThumb: o.artThumb, artBig: o.artBig });
+          var t = (d.album && d.album.tracks || []).find(function (x) { return slug(x.title) === slug(s.title); });
+          if (t) s = Object.assign(s, { trackId: t.trackId, trackNumber: t.n, previewUrl: t.previewUrl || s.previewUrl, appleUrl: t.appleUrl || s.appleUrl, durationMs: t.durationMs || s.durationMs });
+          s.covers = [s.covers.find(function (c) { return c.collectionId === o.collectionId; }) || o]
+            .concat(s.covers.filter(function (c) { return c.collectionId !== o.collectionId; }));
+          albumLine.textContent = [s.artist, s.album].filter(Boolean).join(" · ");
+          hooks.pick(s);
+        }
+        hooks.details(d);
+        showCovers(s);
+      }).catch(function () { facts.textContent = ""; showCovers(s); });
+    }
+
+    function showCovers(s) {
+      coverBox.textContent = "";
+      if (!s.covers || !s.covers.length) return;
+      var auto = hooks.wantsFirstCover();
+      coverBox.appendChild(el("p", { class: "finder-note", text: auto
+        ? (s.covers.length > 1 ? "Album covers for this song. The first one is added as the picture; tap others to add them too:" : "The album cover is added as the picture:")
+        : "Album covers for this song. Tap any to add it:" }));
+      var grid = el("div", { class: "finder-grid" });
+      s.covers.slice(0, 8).forEach(function (c, i) {
+        var b = el("button", { type: "button", class: "finder-pic", title: [c.album, c.year].filter(Boolean).join(", "), "aria-pressed": "false" }, [
+          el("img", { src: c.artThumb || c.art, alt: c.album || "", loading: "lazy", referrerpolicy: "no-referrer" })
+        ]);
+        function add() {
+          if (b.getAttribute("aria-pressed") === "true") return;
+          if (!hooks.addCover(c, function () { b.setAttribute("aria-pressed", "false"); })) return;
+          b.setAttribute("aria-pressed", "true");
+        }
+        b.addEventListener("click", function (ev) { ev.preventDefault(); add(); });
+        grid.appendChild(b);
+        if (i === 0 && auto) add();
+      });
+      coverBox.appendChild(grid);
+    }
+
+    qIn.addEventListener("input", function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { search(false); }, 450);
+    });
+    qIn.addEventListener("keydown", function (ev) {
+      if (ev.key === "Enter") { ev.preventDefault(); clearTimeout(timer); search(true); }
+    });
+
+    return {
+      node: el("div", { class: "finder" }, [qIn, note, results, picked, coverBox]),
+      prefill: function (t) { if (!qIn.value && t) { qIn.value = t; } },
+      searchNow: function () { search(true); }
+    };
+  }
+
+  // "The record" and "Also on the album" on a song's page. Works for older picks too:
+  // the server finds the song by its name and artist.
+  function songSections(cat, e) {
+    var m = e.music || {};
+    var wrap = el("div", {});
+    var cover = el("img", { class: "cover", alt: e.album ? e.album + " cover" : "", referrerpolicy: "no-referrer" });
+    if (m.art) cover.src = m.art;
+    var facts = el("div", { class: "facts" });
+    var side = el("div", {}, [facts]);
+    var lead = (e.photoIds || [])[0];
+    var ownPic = !!(lead || e.thumb);
+    if (e.thumb) cover.src = e.thumb;
+    if (lead) loadPhoto(lead).then(function (u) { if (u) { cover.src = u; cover.style.display = ""; } });
+    var coverCol = el("div", {}, [cover, lead ? creditFor(e, lead) : null]);
+    var rec = el("section", { class: "record" }, [coverCol, side]);
+    var tracksBox = el("section", { class: "tracks" });
+    wrap.appendChild(rec);
+    wrap.appendChild(tracksBox);
+
+    function fact(label, v) {
+      if (v) facts.appendChild(el("div", {}, [el("div", { class: "eyebrow", text: label }), el("div", { class: "v", text: v })]));
+    }
+    function paint(d) {
+      d = d || {};
+      var s = d.song || {};
+      var album = d.album || {};
+      var ab = d.about || {};
+      var thisTrack = (album.tracks || []).find(function (t) { return (m.trackId && t.trackId === m.trackId) || slug(t.title) === slug(e.title); });
+      facts.textContent = "";
+      side.textContent = "";
+      side.appendChild(facts);
+      fact("Released", fmtDay(m.releaseDate || s.releaseDate || album.releaseDate) || e.year);
+      fact("Recorded", ab.recorded || m.recorded);
+      fact("Studio", ab.studio || m.studio);
+      fact("Written by", ab.writers);
+      fact("Produced by", ab.producers);
+      fact("Genre", m.genre || s.genre || album.genre);
+      var len = m.durationMs || s.durationMs || (thisTrack && thisTrack.durationMs);
+      fact("Length", fmtLength(len));
+      var n = (thisTrack && thisTrack.n) || m.trackNumber;
+      if (n && album.tracks && album.tracks.length) fact("Track", n + " of " + album.tracks.length);
+      if (!ownPic && !cover.src && (album.art || s.art)) cover.src = album.art || s.art;
+      cover.style.display = cover.src || ownPic ? "" : "none";
+      var preview = m.previewUrl || s.previewUrl || (thisTrack && thisTrack.previewUrl);
+      if (preview) {
+        side.appendChild(el("div", { class: "eyebrow", style: "margin-bottom:4px", text: "Hear a 30-second preview" }));
+        side.appendChild(el("audio", { controls: true, preload: "none", src: preview }));
+      }
+      var row = el("div", { class: "linkrow", style: "margin-top:6px" });
+      var apple = safeUrl(m.appleUrl || s.appleUrl || (thisTrack && thisTrack.appleUrl) || album.appleUrl);
+      if (apple) row.appendChild(el("a", { class: "btn sm", href: apple, target: "_blank", rel: "noopener noreferrer", text: "Apple Music ↗" }));
+      var q = encodeURIComponent((e.title || "") + " " + (e.artist || ""));
+      row.appendChild(el("a", { class: "btn sm", href: "https://open.spotify.com/search/" + q, target: "_blank", rel: "noopener noreferrer", text: "Spotify ↗" }));
+      row.appendChild(el("a", { class: "btn sm", href: "https://www.youtube.com/results?search_query=" + q, target: "_blank", rel: "noopener noreferrer", text: "YouTube ↗" }));
+      side.appendChild(row);
+      if (ab.summary) {
+        side.appendChild(el("h2", { class: "sub mt", text: "About the song" }));
+        side.appendChild(el("p", { class: "about", text: ab.summary }));
+      }
+      var src = [];
+      if (d.album || d.song || m.trackId) src.push(album.mbRelease || m.mbRelease ? "MusicBrainz" : "Apple Music");
+      if (ab.wikiUrl) src.push("Wikipedia");
+      var srcLine = el("div", { class: "src", text: src.length ? "Details from " + src.join(" and ") + ". " : "" });
+      if (ab.wikiUrl) srcLine.appendChild(el("a", { href: ab.wikiUrl, target: "_blank", rel: "noopener noreferrer", text: "Read more on Wikipedia ↗" }));
+      side.appendChild(srcLine);
+
+      tracksBox.textContent = "";
+      var tracks = album.tracks || [];
+      if (tracks.length > 1) {
+        var discs = tracks.some(function (t) { return t.disc && t.disc > 1; });
+        var ours = {};
+        state.entries.forEach(function (x) { if (x.categoryId === cat.id && x.id !== e.id) ours[slug(x.title)] = true; });
+        tracksBox.appendChild(el("h2", { class: "sub", text: "Also on " + (album.title || "the album") + (album.year ? " (" + album.year + ")" : "") }));
+        tracksBox.appendChild(el("ol", {}, tracks.map(function (t) {
+          var isThis = thisTrack ? t === thisTrack : false;
+          var cls = isThis ? "this" : (ours[slug(t.title)] ? "onlist" : "");
+          var play = t.previewUrl ? el("button", { type: "button", class: "play", "aria-label": "Play a preview of " + t.title, "aria-pressed": "false", text: "▶",
+            onclick: function (ev) { ev.preventDefault(); playPreview(t.previewUrl, ev.currentTarget); } }) : el("span", { style: "width:28px;flex:none" });
+          return el("li", { class: cls }, [
+            el("span", { class: "n", text: (discs ? t.disc + "-" : "") + (t.n || "") }),
+            play,
+            el("span", { class: "t", text: t.title }),
+            el("span", { class: "d", text: fmtLength(t.durationMs) })
+          ]);
+        })));
+      }
+    }
+
+    paint(null);
+    var qs = new URLSearchParams({ title: e.title || "", artist: e.artist || "", album: e.album || "" });
+    if (m.collectionId) qs.set("collectionId", m.collectionId);
+    if (m.mbRelease) qs.set("mbRelease", m.mbRelease);
+    if (e.title) {
+      api("GET", "/api/music/details?" + qs.toString()).then(paint).catch(function () { /* keep what we have */ });
+    }
+    return wrap;
+  }
+
   function openEntryForm(cat, entry, prefill) {
     var kind = kindOf(cat);
     var isNew = !entry;
@@ -2672,6 +2968,58 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       }
     }
 
+    var music = entry && entry.music ? Object.assign({}, entry.music) : null;
+    var songLook = null;
+    if (cat.kind === "song") {
+      songLook = songFinder({
+        pick: function (sg) {
+          titleIn.value = sg.title;
+          if (metaIns.artist) metaIns.artist.value = sg.artist || "";
+          if (metaIns.album) metaIns.album.value = sg.album || "";
+          if (metaIns.year) metaIns.year.value = sg.year || "";
+          var oldApple = music && music.appleUrl;
+          if (sg.appleUrl && (!linkIn.value.trim() || linkIn.value.trim() === oldApple)) linkIn.value = sg.appleUrl;
+          music = {
+            source: sg.source, trackId: sg.trackId || null, collectionId: sg.collectionId || null,
+            mbRelease: sg.mbRelease || null, releaseDate: sg.releaseDate || "", genre: sg.genre || "",
+            durationMs: sg.durationMs || null, trackNumber: sg.trackNumber || null,
+            previewUrl: sg.previewUrl || "", appleUrl: sg.appleUrl || "", art: sg.art || "",
+            recorded: "", studio: ""
+          };
+        },
+        details: function (d) {
+          if (!music) return;
+          var ab = d.about || {};
+          music.recorded = ab.recorded || "";
+          music.studio = ab.studio || "";
+          if (ab.wikiUrl) music.wikiUrl = ab.wikiUrl;
+        },
+        wantsFirstCover: function () { return draftPhotos.length === 0; },
+        addCover: function (c, undo) {
+          if (draftPhotos.length >= 6) { toast("Six photos per pick is the limit."); return false; }
+          var ph = { id: id(), existing: false, thumb: null, full: null, pending: true };
+          draftPhotos.push(ph);
+          paintStrip();
+          fetchCover(c.artBig || c.art).then(processImage).then(function (out) {
+            ph.full = out.full; ph.thumb = out.thumb; ph.pending = false;
+            credits[ph.id] = { credit: "cover of " + (c.album || "the album") + (c.year ? " (" + c.year + ")" : ""), page: "" };
+            paintStrip();
+          }).catch(function () {
+            draftPhotos = draftPhotos.filter(function (x) { return x !== ph; });
+            paintStrip();
+            undo();
+            toast("That cover wouldn't download. Try another one.");
+          });
+          return true;
+        }
+      });
+      var seedQ = seed ? [seed.title, seed.artist].filter(Boolean).join(" ") : "";
+      if (seedQ) {
+        songLook.prefill(seedQ);
+        if (!entry) setTimeout(function () { songLook.searchNow(); }, 50);
+      }
+    }
+
     var owner = entry ? (entry.addedBy || "") : (FAMILY.indexOf(state.me) !== -1 ? state.me : "");
     var ownerNames = FAMILY.slice();
     if (owner && ownerNames.indexOf(owner) === -1) ownerNames.push(owner);
@@ -2691,6 +3039,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
 
     var body = [];
     if (finder) body.push(field("Look it up", finder.node, "fills in the address, map pin and photos"));
+    if (songLook) body.push(field("Look it up", songLook.node, "fills in the artist, album, year and cover"));
     body = body.concat([
       field(kind.label + " name", titleIn),
       field("Whose pick is it", ownerPick, "tap the name again to clear it"),
@@ -2757,6 +3106,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
           rec.osmUrl = spot ? (spot.osmUrl || "") : "";
           rec.wikidata = spot ? (spot.wikidata || "") : "";
         }
+        if (cat.kind === "song" && music) rec.music = music;
         if (bookIns) BOOKING_SITES.forEach(function (b) {
           var v = bookIns[b.key].value.trim();
           rec[b.key] = v && bookingSiteFor(v) === b ? safeUrl(v) : "";
