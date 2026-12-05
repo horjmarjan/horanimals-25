@@ -72,6 +72,8 @@ function fromItunes(t) {
     trackNumber: t.trackNumber || null,
     trackCount: t.trackCount || null,
     discNumber: t.discNumber || null,
+    discCount: t.discCount || null,
+    compilation: !!(t.collectionArtistName && t.collectionArtistName !== t.artistName),
     explicit: t.trackExplicitness === "explicit",
     previewUrl: t.previewUrl || "",
     appleUrl: (t.trackViewUrl || "").replace(/[?&]uo=\d+/, ""),
@@ -128,7 +130,7 @@ function groupSongs(list) {
       byKey.set(key, g);
       groups.push(g);
     }
-    if (s.art && !g.covers.some((c) => c.art === s.art) && g.covers.length < 8) {
+    if (s.art && !g.covers.some((c) => c.art === s.art) && g.covers.length < 12) {
       g.covers.push({ art: s.art, artThumb: s.artThumb, artBig: s.artBig, album: s.album, year: s.year, collectionId: s.collectionId });
     }
   }
@@ -138,7 +140,9 @@ function groupSongs(list) {
     const plain = versions.filter((s) => !/live|karaoke|tribute|instrumental|cover|remix/i.test(s.title + " " + s.album));
     const pool = plain.length ? plain : versions;
     // Earliest first; on a tie, the original album beats a "best of", a deluxe edition or a single.
-    const extra = (s) => (/best of|greatest|hits|collection|essential|anthology|gold|favorites|favourites|ultimate|definitive|compilation|now that/i.test(s.album) ? 2 : 0)
+    const extra = (s) => (/best of|greatest|hits|collection|essential|anthology|gold|favorites|favourites|ultimate|definitive|compilation|now that|thank you for|\d{4}\s*-\s*\d{4}|blue album|red album/i.test(s.album) ? 2 : 0)
+      + (/soundtrack|motion picture|the movie|original cast|music from|music inspired/i.test(s.album) || s.compilation ? 3 : 0)
+      + (s.discCount > 1 ? 1 : 0)
       + (/deluxe|expanded|edition|remaster|bonus|anniversary/i.test(s.album) ? 1 : 0)
       + (/ - single$| - ep$/i.test(s.album) ? 1 : 0);
     pool.sort((a, b) => (a.releaseDate || "9999").localeCompare(b.releaseDate || "9999") || extra(a) - extra(b));
@@ -290,6 +294,7 @@ async function wikiAbout(title, artist) {
       recorded: infoboxField(wt, "recorded"),
       studio: infoboxField(wt, "studio"),
       released: infoboxField(wt, "released"),
+      album: infoboxField(wt, "album"),
       writers: infoboxField(wt, "writer") || infoboxField(wt, "songwriter")
         || [...new Set([infoboxField(wt, "composer"), infoboxField(wt, "lyricist")].join("; ").split("; ").filter(Boolean))].join("; "),
       producers: infoboxField(wt, "producer"),
@@ -344,21 +349,37 @@ module.exports = function (auth, wrap) {
     let collectionId = /^\d{1,15}$/.test(String(req.query.collectionId || "")) ? String(req.query.collectionId) : "";
     const mbRelease = /^[0-9a-f-]{36}$/.test(String(req.query.mbRelease || "")) ? String(req.query.mbRelease) : "";
     let song = null;
-    if (!collectionId && !mbRelease && title) {
+    // Without an artist a name alone is too easy to get wrong (there are dozens of "Moon River"s).
+    if (!collectionId && !mbRelease && title && artist) {
       try {
         song = await cached("m:" + [title, artist, albumName].join("|").toLowerCase(), 24 * 3600 * 1000, () => matchSong(title, artist, albumName));
         if (song && song.collectionId) collectionId = String(song.collectionId);
       } catch (e) { console.error("song match failed:", e.message); }
     }
-    const [album, about] = await Promise.all([
+    let [album, about] = await Promise.all([
       (collectionId
         ? cached("a:" + collectionId, 24 * 3600 * 1000, () => albumItunes(collectionId))
         : mbRelease ? cached("mb:" + mbRelease, 24 * 3600 * 1000, () => albumMusicBrainz(mbRelease)) : Promise.resolve(null)
       ).catch((e) => { console.error("album lookup failed:", e.message); return null; }),
-      (title ? cached("w:" + (title + "|" + artist).toLowerCase(), 24 * 3600 * 1000, () => wikiAbout(title, artist)) : Promise.resolve(null))
+      (title && artist ? cached("w:" + (title + "|" + artist).toLowerCase(), 24 * 3600 * 1000, () => wikiAbout(title, artist)) : Promise.resolve(null))
         .catch((e) => { console.error("wikipedia lookup failed:", e.message); return null; })
     ]);
-    res.json({ song, album, about });
+    // Apple often files a song under a "best of" or a soundtrack. If Wikipedia names the album it
+    // first came out on, and Apple has the song on that album too, use that one instead.
+    let original = null;
+    const want = about && about.album ? norm(about.album) : "";
+    if (want && title && !(album && norm(album.title) === want)) {
+      try {
+        const found = await cached("s:" + (title + " " + artist).toLowerCase(), 12 * 3600 * 1000, () => searchSongs(title + " " + artist));
+        const g = found.songs.find((x) => norm(x.title) === norm(title) && (!artist || norm(x.artist) === norm(artist)));
+        const c = g && g.covers.find((cv) => norm(cv.album) === want && cv.collectionId);
+        if (c) {
+          album = await cached("a:" + c.collectionId, 24 * 3600 * 1000, () => albumItunes(c.collectionId));
+          original = c;
+        }
+      } catch (e) { console.error("original album lookup failed:", e.message); }
+    }
+    res.json({ song, album, about, original });
   }));
 
   // Fetches one album cover so the site can shrink and save it like any other photo.

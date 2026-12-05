@@ -2651,6 +2651,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       note.textContent = "";
       picked.textContent = "";
       var facts = el("span", { text: "Finding when it was recorded…" });
+      var albumLine = el("span", { text: [s.artist, s.album].filter(Boolean).join(" · ") });
       var play = s.previewUrl ? el("button", { type: "button", class: "linkish", text: "▶ Play a 30-second preview", onclick: function (ev) {
         ev.preventDefault(); playPreview(s.previewUrl, null);
       } }) : null;
@@ -2658,13 +2659,14 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
         s.art ? el("img", { src: s.artThumb || s.art, alt: "", referrerpolicy: "no-referrer" }) : null,
         el("div", { class: "txt" }, [
           el("b", { text: s.title }),
-          el("span", { text: [s.artist, s.album].filter(Boolean).join(" · ") }),
+          albumLine,
           el("span", { text: "Released " + (fmtDay(s.releaseDate) || "date unknown") }),
           facts, play
         ])
       ]));
       hooks.pick(s);
-      showCovers(s);
+      coverBox.textContent = "";
+      coverBox.appendChild(el("p", { class: "finder-note", text: "Finding album covers…" }));
       var qs = new URLSearchParams({ title: s.title, artist: s.artist });
       if (s.collectionId) qs.set("collectionId", s.collectionId);
       if (s.mbRelease) qs.set("mbRelease", s.mbRelease);
@@ -2677,18 +2679,31 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
         if (d.album && d.album.tracks && d.album.tracks.length) {
           facts.textContent += " · " + d.album.tracks.length + " songs on the album";
         }
+        var o = d.original;
+        if (o) {
+          // Wikipedia says it first came out on another album that Apple also has: use that one.
+          s = Object.assign({}, s, { album: o.album, year: o.year || s.year, collectionId: o.collectionId, art: o.art, artThumb: o.artThumb, artBig: o.artBig });
+          var t = (d.album && d.album.tracks || []).find(function (x) { return slug(x.title) === slug(s.title); });
+          if (t) s = Object.assign(s, { trackId: t.trackId, trackNumber: t.n, previewUrl: t.previewUrl || s.previewUrl, appleUrl: t.appleUrl || s.appleUrl, durationMs: t.durationMs || s.durationMs });
+          s.covers = [s.covers.find(function (c) { return c.collectionId === o.collectionId; }) || o]
+            .concat(s.covers.filter(function (c) { return c.collectionId !== o.collectionId; }));
+          albumLine.textContent = [s.artist, s.album].filter(Boolean).join(" · ");
+          hooks.pick(s);
+        }
         hooks.details(d);
-      }).catch(function () { facts.textContent = ""; });
+        showCovers(s);
+      }).catch(function () { facts.textContent = ""; showCovers(s); });
     }
 
     function showCovers(s) {
       coverBox.textContent = "";
       if (!s.covers || !s.covers.length) return;
-      coverBox.appendChild(el("p", { class: "finder-note", text: s.covers.length > 1
-        ? "Album covers for this song. The first one is added for you; tap others to add them too:"
-        : "The album cover is added for you:" }));
+      var auto = hooks.wantsFirstCover();
+      coverBox.appendChild(el("p", { class: "finder-note", text: auto
+        ? (s.covers.length > 1 ? "Album covers for this song. The first one is added as the picture; tap others to add them too:" : "The album cover is added as the picture:")
+        : "Album covers for this song. Tap any to add it:" }));
       var grid = el("div", { class: "finder-grid" });
-      s.covers.forEach(function (c, i) {
+      s.covers.slice(0, 8).forEach(function (c, i) {
         var b = el("button", { type: "button", class: "finder-pic", title: [c.album, c.year].filter(Boolean).join(", "), "aria-pressed": "false" }, [
           el("img", { src: c.artThumb || c.art, alt: c.album || "", loading: "lazy", referrerpolicy: "no-referrer" })
         ]);
@@ -2699,7 +2714,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
         }
         b.addEventListener("click", function (ev) { ev.preventDefault(); add(); });
         grid.appendChild(b);
-        if (i === 0 && hooks.wantsFirstCover()) add();
+        if (i === 0 && auto) add();
       });
       coverBox.appendChild(grid);
     }
