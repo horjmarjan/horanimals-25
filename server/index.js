@@ -468,6 +468,7 @@ app.delete("/api/users/:id", auth, adminOnly, wrap(async (req, res) => {
 /* ------------------- places: addresses, photos, maps -------------------- */
 
 app.use("/api/places", require("./places")(auth, wrap));
+app.use("/api/music", require("./music")(auth, wrap));
 app.use("/api/discover", require("./discover")(auth, wrap));
 app.use("/api/digest", require("./digest")(pool, auth, wrap));
 
