@@ -290,7 +290,8 @@ async function wikiAbout(title, artist) {
       recorded: infoboxField(wt, "recorded"),
       studio: infoboxField(wt, "studio"),
       released: infoboxField(wt, "released"),
-      writers: infoboxField(wt, "writer") || infoboxField(wt, "songwriter"),
+      writers: infoboxField(wt, "writer") || infoboxField(wt, "songwriter")
+        || [...new Set([infoboxField(wt, "composer"), infoboxField(wt, "lyricist")].join("; ").split("; ").filter(Boolean))].join("; "),
       producers: infoboxField(wt, "producer"),
       label: infoboxField(wt, "label"),
       summary,
