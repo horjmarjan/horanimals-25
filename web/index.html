@@ -1882,7 +1882,8 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       el("div", { style: "display:flex;gap:8px;margin-top:14px;flex-wrap:wrap" }, headActions)
     ]));
 
-    if ((e.photoIds || []).length || e.thumb) {
+    // Songs show their picture (usually the album cover) square, inside the record panel below.
+    if (cat.kind !== "song" && ((e.photoIds || []).length || e.thumb)) {
       var hero = el("img", { class: "hero", alt: e.title || "" });
       if (e.thumb) hero.src = e.thumb;
       app.appendChild(hero);
@@ -2743,8 +2744,12 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     if (m.art) cover.src = m.art;
     var facts = el("div", { class: "facts" });
     var side = el("div", {}, [facts]);
-    var hasHero = (e.photoIds || []).length > 0 || !!e.thumb;
-    var rec = el("section", { class: "record", style: hasHero ? "grid-template-columns:1fr" : null }, [hasHero ? null : cover, side]);
+    var lead = (e.photoIds || [])[0];
+    var ownPic = !!(lead || e.thumb);
+    if (e.thumb) cover.src = e.thumb;
+    if (lead) loadPhoto(lead).then(function (u) { if (u) { cover.src = u; cover.style.display = ""; } });
+    var coverCol = el("div", {}, [cover, lead ? creditFor(e, lead) : null]);
+    var rec = el("section", { class: "record" }, [coverCol, side]);
     var tracksBox = el("section", { class: "tracks" });
     wrap.appendChild(rec);
     wrap.appendChild(tracksBox);
@@ -2771,8 +2776,8 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       fact("Length", fmtLength(len));
       var n = (thisTrack && thisTrack.n) || m.trackNumber;
       if (n && album.tracks && album.tracks.length) fact("Track", n + " of " + album.tracks.length);
-      if (!cover.src && (album.art || s.art)) cover.src = album.art || s.art;
-      cover.style.display = cover.src ? "" : "none";
+      if (!ownPic && !cover.src && (album.art || s.art)) cover.src = album.art || s.art;
+      cover.style.display = cover.src || ownPic ? "" : "none";
       var preview = m.previewUrl || s.previewUrl || (thisTrack && thisTrack.previewUrl);
       if (preview) {
         side.appendChild(el("div", { class: "eyebrow", style: "margin-bottom:4px", text: "Hear a 30-second preview" }));
