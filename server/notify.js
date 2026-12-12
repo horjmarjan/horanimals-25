@@ -25,7 +25,7 @@ const express = require("express");
 
 const QUIET_MS = 10 * 60 * 1000;
 const MAX_WAIT_MS = 30 * 60 * 1000;
-const API_VERSION = process.env.WHATSAPP_API_VERSION || "v23.0";
+const API_VERSION = process.env.WHATSAPP_API_VERSION || "v25.0";
 
 function slug(s) {
   return String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
