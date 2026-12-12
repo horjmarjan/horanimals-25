@@ -271,6 +271,9 @@ table.score tr.divider td{background:var(--paper);text-align:left;font-size:11px
 li > .hm-note{list-style:none}
 .wa-note{margin:0;font-size:14.5px;line-height:1.5;color:var(--ink-2)}
 .wa-share{text-decoration:none}
+.wa-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}
+.wa-row input[type=tel]{width:100%;max-width:170px;min-width:0;box-sizing:border-box}
+.wa-on{font-size:14px;color:var(--ink-2);display:flex;align-items:center;gap:4px;text-transform:none;letter-spacing:0}
 .how h3{font-family:Fraunces,Georgia,serif;font-weight:600;font-size:18px;margin:0 0 4px;color:var(--ink)}
 .how p{margin:0;font-size:15px;line-height:1.5;color:var(--ink-2)}
 .how p + p{margin-top:8px}
@@ -3521,6 +3524,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       msg
     ];
     var foot = [];
+    foot.push(el("button", { class: "btn", type: "button", text: "WhatsApp messages", onclick: function (ev) { ev.preventDefault(); openNotifyDialog(); } }));
     if (u.isAdmin) foot.push(el("button", { class: "btn", type: "button", text: "Family accounts", onclick: function (ev) { ev.preventDefault(); openFamilyDialog(); } }));
     if (u.isAdmin) foot.push(el("button", { class: "btn", type: "button", text: "Backups", onclick: function (ev) { ev.preventDefault(); openBackupsDialog(); } }));
     foot.push(el("button", { class: "btn danger", type: "button", text: "Sign out", onclick: function (ev) { ev.preventDefault(); signOut(); } }));
@@ -3535,6 +3539,64 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       }).catch(function (e) { msg.textContent = e.message; });
     } }));
     openDialog("Your account", body, foot);
+  }
+
+  // WhatsApp messages: each person adds their number and turns messages on. When someone
+  // adds or changes something, everyone else gets one WhatsApp message with a link to it.
+  function openNotifyDialog() {
+    var box = el("div", { class: "fam-list" }, [el("p", { class: "count", text: "Loading\u2026" })]);
+    var msg = errLine();
+    var status = el("p", { class: "wa-note", text: "" });
+    var extra = el("div", {});
+    function load() {
+      api("GET", "/api/notify").then(function (j) {
+        box.textContent = "";
+        extra.textContent = "";
+        status.textContent = j.ready
+          ? "When someone adds or changes something, everyone else who's turned this on gets one WhatsApp message about 10 minutes later, with a link to it."
+          : "WhatsApp isn't hooked up to the site yet, so nothing will be sent. You can still save numbers now.";
+        j.people.forEach(function (p) {
+          var phone = input(p.phone, "1 310 555 1234", "tel");
+          var on = el("input", { type: "checkbox" }); on.checked = !!p.on;
+          var save = el("button", { class: "btn sm primary", type: "button", text: "Save", onclick: function (ev) {
+            ev.preventDefault(); msg.textContent = "";
+            api("PUT", "/api/notify/" + p.id, { phone: phone.value, on: on.checked }).then(function (r) {
+              phone.value = r.phone;
+              toast(r.on ? p.displayName + " will get WhatsApp messages." : p.displayName + "'s WhatsApp messages are off.");
+            }).catch(function (e) { msg.textContent = e.message; });
+          } });
+          var test = el("button", { class: "btn sm", type: "button", text: "Send a test", onclick: function (ev) {
+            ev.preventDefault(); msg.textContent = "";
+            api("POST", "/api/notify/" + p.id + "/test").then(function () { toast("Test sent. Check WhatsApp."); })
+              .catch(function (e) { msg.textContent = e.message; });
+          } });
+          if (!j.ready) test.disabled = true;
+          box.appendChild(el("div", { class: "fam-row" }, [
+            el("div", { class: "fam-who" }, [
+              el("b", { text: p.displayName }),
+              el("div", { class: "wa-row" }, [phone, el("label", { class: "wa-on" }, [on, document.createTextNode(" Send me messages")])])
+            ]),
+            el("div", { class: "fam-acts" }, [test, save])
+          ]));
+        });
+        if (j.problem) extra.appendChild(el("p", { class: "count", text: "Last problem (" + new Date(j.problem.at).toLocaleString() + "): " + j.problem.text }));
+        if (state.user && state.user.isAdmin && j.ready && j.pending) {
+          extra.appendChild(el("button", { class: "btn sm", type: "button", text: "Send the " + j.pending + " waiting update" + (j.pending === 1 ? "" : "s") + " now", onclick: function (ev) {
+            ev.preventDefault();
+            api("POST", "/api/notify/send-now").then(function (r) { toast("Sent " + (r.sent || 0) + " message" + (r.sent === 1 ? "" : "s") + "."); load(); })
+              .catch(function (e) { msg.textContent = e.message; });
+          } }));
+        }
+      }).catch(function (e) { box.textContent = ""; msg.textContent = e.message; });
+    }
+    openDialog("WhatsApp messages", [
+      status,
+      el("p", { class: "wa-note", text: "Use the full number with the country code. You won't get messages about your own changes." }),
+      box,
+      extra,
+      msg
+    ], [el("button", { class: "btn", text: "Done", value: "cancel" })]);
+    load();
   }
 
   function openFamilyDialog() {
