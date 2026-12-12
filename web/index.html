@@ -552,6 +552,24 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
 <script src="config.js"></script>
 <script>
 (function () {
+  // A link like ?pick=<id> (sent in WhatsApp messages) opens that pick so you can vote on it;
+  // ?list=<id> opens a list. The address is tidied back to the plain site link afterwards.
+  var linkWait = false;
+  // Called once the linked pick or list is on screen (so a sign-in reload keeps the link until then).
+  function linkDone() {
+    linkWait = false;
+    try { if (location.search) history.replaceState(null, "", location.pathname + location.hash); } catch (e) {}
+  }
+  function linkedView() {
+    var v = { name: "home" };
+    try {
+      var q = new URLSearchParams(location.search);
+      if (q.get("pick")) v = { name: "entry", id: q.get("pick") };
+      else if (q.get("list")) v = { name: "cat", id: q.get("list") };
+      if (v.name !== "home") linkWait = true;
+    } catch (e) {}
+    return v;
+  }
   "use strict";
 
   /* ============================ rules ============================ */
@@ -662,7 +680,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     entries: [],
     ballots: [],
     tally: {},
-    view: { name: "home" },
+    view: linkedView(),
     me: "",
     photoCache: {}
   };
@@ -1184,7 +1202,9 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     app.textContent = "";
     if (state.view.name === "cat") {
       var c = catById(state.view.id);
-      if (!c) return go({ name: "home" });
+      if (!c && linkWait && !state.cats.length) return;
+      if (!c) { if (linkWait) linkDone(); return go({ name: "home" }); }
+      if (linkWait) linkDone();
       renderCategory(c);
     } else if (state.view.name === "discover") {
       var dc = catById(state.view.id);
@@ -1192,7 +1212,9 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
       renderDiscover(dc);
     } else if (state.view.name === "entry") {
       var e = entryById(state.view.id);
-      if (!e) return go({ name: "home" });
+      if (linkWait && (!state.cats.length || (!e && !state.entries.length))) { app.appendChild(el("div", { class: "center-note", text: "Opening that pick\u2026" })); return; }
+      if (!e) { linkDone(); return go({ name: "home" }); }
+      if (linkWait) linkDone();
       renderEntry(e);
     } else {
       renderHome();
