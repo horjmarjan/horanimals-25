@@ -1050,6 +1050,8 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     else if (code === "resource_exhausted") toast("Too many changes at once. Wait a moment and try again.");
     else if (code === "revoked" || code === "not_granted") toast("You no longer have access to save changes here.");
     else if (code === "invalid_argument") toast("That didn't save — the photo or note may be too large.");
+    else if (err && err.status === 413) toast("That didn't save: it's too big. Try fewer or smaller photos.");
+    else if (err && err.message) toast("Couldn't save that. " + err.message);
     else toast("Couldn't save that. Try again in a moment.");
   }
 
@@ -1094,14 +1096,43 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     }
     return best;
   }
-  function processImage(file) {
+  // Shrinks a big photo once onto a small canvas and lets go of the full-size copy
+  // straight away. A phone photo can be 12 to 48 megapixels; holding several of
+  // those at once is what made iPhones run out of memory and reload the page.
+  function shrinkOnce(src, maxDim) {
+    var w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+    if (!w || !h) throw new Error("bad image");
+    var scale = Math.min(1, maxDim / Math.max(w, h));
+    var c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
+    var ctx = c.getContext("2d");
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(src, 0, 0, c.width, c.height);
+    return c;
+  }
+  function processImageNow(file) {
     return decode(file).then(function (src) {
-      var full = squeeze(src, [1500, 1200, 950, 760], [0.78, 0.66, 0.55, 0.45], FULL_LIMIT);
-      var thumb = squeeze(src, [420, 320, 240], [0.62, 0.5, 0.4], THUMB_LIMIT);
-      if (src.close) src.close();
+      var base;
+      try { base = shrinkOnce(src, 1500); } finally { if (src.close) src.close(); }
+      var full = squeeze(base, [1500, 1200, 950, 760], [0.78, 0.66, 0.55, 0.45], FULL_LIMIT);
+      var thumb = squeeze(base, [420, 320, 240], [0.62, 0.5, 0.4], THUMB_LIMIT);
+      base.width = base.height = 0;
       if (full.length > 250000) throw new Error("too big");
       return { full: full, thumb: thumb };
     });
+  }
+  // Photos are shrunk one at a time, never all at once, to keep phones from running out of memory.
+  var photoQueue = Promise.resolve();
+  function processImage(file) {
+    var job = photoQueue.then(function () { return processImageNow(file); });
+    photoQueue = job.catch(function () {});
+    return job;
+  }
+  function isHeic(f) { return /hei[cf]/i.test((f && f.type) || "") || /\.hei[cf]$/i.test((f && f.name) || ""); }
+  function photoLoadMessage(f) {
+    return isHeic(f)
+      ? "That photo is in Apple's HEIC format, which this browser can't open. On an iPhone, pick it from Photos rather than Files, or send it to yourself as a JPG first."
+      : "That photo wouldn't load. Try a JPG or PNG.";
   }
 
   /* ============================ manual ranking ============================ */
@@ -2874,7 +2905,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
         }).catch(function () {
           draftPhotos = draftPhotos.filter(function (p) { return p !== ph; });
           paintStrip();
-          toast("That photo wouldn't load. Try a JPG or PNG.");
+          toast(photoLoadMessage(f));
         });
       });
     }
@@ -3069,11 +3100,13 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
         text: "Submit puts it straight on the list. Nominate holds it aside for the family — it joins the list as soon as two people put points behind it." }));
     }
 
+    var saving = false;
     function doSave(ev, newStatus) {
         ev.preventDefault();
+        if (saving) return;  // a second tap while photos upload would save the pick twice
         var title = titleIn.value.trim();
         if (!title) { titleIn.focus(); toast("Give it a name first."); return; }
-        if (draftPhotos.some(function (p) { return p.pending; })) { toast("Still shrinking a photo — one second."); return; }
+        if (draftPhotos.some(function (p) { return p.pending; })) { toast("Still getting a photo ready — one moment, then tap again."); return; }
 
         var list = entriesFor(cat.id);
         var maxRank = 0;
@@ -3120,9 +3153,13 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
           .filter(function (pid) { return rec.photoIds.indexOf(pid) === -1; })
           .forEach(function (pid) { chain = chain.then(function () { return dropPhoto(pid); }); });
 
+        saving = true;
+        if (draftPhotos.some(function (p) { return !p.existing && p.full; })) toast("Saving photos…");
         chain.then(function () { return saveEntry(rec); })
           .then(function () {
+            saving = false;
             dlg.close();
+            if (!isNew) toast("Saved.");
             if (isNew) {
               if (rec.status === "nominated") toast("Nominated. It joins the list once two of you put points behind it.");
               else toast(isVoted(cat)
@@ -3131,7 +3168,7 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
             }
             if (state.view.name === "entry") go({ name: "entry", id: rec.id });
           })
-          .catch(dbFail);
+          .catch(function (err) { saving = false; dbFail(err); });
     }
 
     var foot = [el("button", { class: "btn", text: "Cancel", value: "cancel" })];
