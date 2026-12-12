@@ -471,6 +471,8 @@ app.use("/api/places", require("./places")(auth, wrap));
 app.use("/api/music", require("./music")(auth, wrap));
 app.use("/api/discover", require("./discover")(auth, wrap));
 app.use("/api/digest", require("./digest")(pool, auth, wrap));
+const notify = require("./notify")(pool, auth, wrap);
+app.use("/api/notify", notify.router);
 
 /* ------------------------------- backups -------------------------------- */
 
@@ -488,6 +490,10 @@ function docIdParam(req, res) {
   const id = req.params.id;
   if (!/^[A-Za-z0-9_.~:@+-]{1,200}$/.test(id)) { res.status(400).json({ error: "Bad id." }); return null; }
   return id;
+}
+async function docData(c, id) {
+  const r = await pool.query("SELECT data FROM docs WHERE collection = $1 AND id = $2", [c, id]);
+  return r.rows.length ? r.rows[0].data : null;
 }
 function isPlainObject(x) { return x && typeof x === "object" && !Array.isArray(x); }
 
@@ -520,11 +526,13 @@ app.put("/api/data/:collection/:id", auth, wrap(async (req, res) => {
   const id = docIdParam(req, res); if (!id) return;
   if (!isPlainObject(req.body)) return res.status(400).json({ error: "Expected an object." });
   if (!canWrite(req, c, id)) return res.status(403).json({ error: "You can only change your own points." });
+  const before = c === "photos" ? null : await docData(c, id);
   await pool.query(
     `INSERT INTO docs (collection, id, data, updated_at) VALUES ($1, $2, $3, now())
      ON CONFLICT (collection, id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`,
     [c, id, req.body]
   );
+  notify.track(req.user, c, id, before);
   res.json({ ok: true, rev: await bump(c) });
 }));
 
@@ -533,11 +541,13 @@ app.patch("/api/data/:collection/:id", auth, wrap(async (req, res) => {
   const id = docIdParam(req, res); if (!id) return;
   if (!isPlainObject(req.body)) return res.status(400).json({ error: "Expected an object." });
   if (!canWrite(req, c, id)) return res.status(403).json({ error: "You can only change your own points." });
+  const before = c === "photos" ? null : await docData(c, id);
   const r = await pool.query(
     "UPDATE docs SET data = data || $3::jsonb, updated_at = now() WHERE collection = $1 AND id = $2",
     [c, id, JSON.stringify(req.body)]
   );
   if (!r.rowCount) return res.status(404).json({ error: "Not found." });
+  notify.track(req.user, c, id, before);
   res.json({ ok: true, rev: await bump(c) });
 }));
 
@@ -545,7 +555,9 @@ app.delete("/api/data/:collection/:id", auth, wrap(async (req, res) => {
   const c = collectionParam(req, res); if (!c) return;
   const id = docIdParam(req, res); if (!id) return;
   if (!canWrite(req, c, id)) return res.status(403).json({ error: "You can only change your own points." });
+  const before = c === "photos" ? null : await docData(c, id);
   await pool.query("DELETE FROM docs WHERE collection = $1 AND id = $2", [c, id]);
+  notify.track(req.user, c, id, before);
   res.json({ ok: true, rev: await bump(c) });
 }));
 
@@ -559,5 +571,6 @@ app.use((err, req, res, next) => {
 
 setup()
   .then(() => backups.start())
+  .then(() => notify.start())
   .then(() => app.listen(PORT, () => console.log("Horanimals 25 server listening on port " + PORT)))
   .catch((e) => { console.error("Could not start:", e); process.exit(1); });
