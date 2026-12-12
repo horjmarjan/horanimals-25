@@ -494,6 +494,8 @@ figure.credited .photo-credit{margin-top:4px;font-size:11px;line-height:1.35}
 .ditem .s{font-size:13px;color:var(--ink-3);line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .ditem .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
 .ditem .have{font-size:12px;font-weight:700;color:var(--pine)}
+.disc-nudge{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between;padding:10px 12px;border:1px solid var(--rule);border-radius:10px;background:var(--gold-wash);font-size:14px;color:var(--ink-2)}
+.disc-nudge span{flex:1;min-width:180px}
 .disc-note{margin:0 8px 14px;font-size:14px;color:var(--ink-3)}
 
 /* ---------- sign in ---------- */
@@ -3069,6 +3071,15 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
     });
 
     var body = [];
+    // A way to the Discover page from the add form, for when you're short of ideas.
+    if (isNew && !prefill && hasDiscovery(cat)) {
+      body.push(el("div", { class: "disc-nudge" }, [
+        el("span", { text: "Looking for ideas? Browse Michelin, NYT, Rolling Stone, Apple Music and more." }),
+        el("button", { class: "btn sm", type: "button", text: "Discover ideas", onclick: function (ev) {
+          ev.preventDefault(); dlg.close(); go({ name: "discover", id: cat.id });
+        } })
+      ]));
+    }
     if (finder) body.push(field("Look it up", finder.node, "fills in the address, map pin and photos"));
     if (songLook) body.push(field("Look it up", songLook.node, "fills in the artist, album, year and cover"));
     body = body.concat([
