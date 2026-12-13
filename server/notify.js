@@ -182,8 +182,86 @@ module.exports = function (pool, auth, wrap) {
 
   /* ---------------------------- sending ---------------------------- */
 
-  async function sendTemplate(phone, name, summary, link) {
-    const lang = process.env.WHATSAPP_LANG || "en_US";
+  function graphBase() {
+    return (process.env.WHATSAPP_API_BASE || "https://graph.facebook.com") + "/" + API_VERSION;
+  }
+  async function graphGet(path) {
+    const r = await fetch(graphBase() + path, { headers: { Authorization: "Bearer " + process.env.WHATSAPP_TOKEN } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error((j.error && (j.error.error_user_msg || j.error.message)) || ("Meta said no (" + r.status + ")"));
+    return j;
+  }
+
+  // Looks at what the WhatsApp key can see: which WhatsApp accounts, their phone numbers
+  // and their message templates. Used by the admin "Check setup" button.
+  async function diagnose() {
+    const out = {
+      template: process.env.WHATSAPP_TEMPLATE || "horanimals_update",
+      language: process.env.WHATSAPP_LANG || "en_US",
+      phoneId: process.env.WHATSAPP_PHONE_ID || "",
+      accounts: [], problems: []
+    };
+    const token = process.env.WHATSAPP_TOKEN;
+    let wabas = [];
+    try {
+      const d = await graphGet("/debug_token?input_token=" + encodeURIComponent(token));
+      const scopes = (d.data && d.data.granular_scopes) || [];
+      for (const sc of scopes) {
+        if (/whatsapp_business/.test(sc.scope)) for (const id of sc.target_ids || []) if (!wabas.includes(id)) wabas.push(id);
+      }
+      if (d.data && d.data.is_valid === false) out.problems.push("The WhatsApp key isn't valid any more. Make a new one.");
+      if (d.data && d.data.expires_at) out.keyExpires = d.data.expires_at ? new Date(d.data.expires_at * 1000).toISOString() : null;
+    } catch (e) {
+      out.problems.push("Couldn't check the WhatsApp key: " + e.message);
+    }
+    let phoneFound = false;
+    for (const w of wabas) {
+      const acct = { id: w, numbers: [], templates: [] };
+      try {
+        const n = await graphGet("/" + w + "/phone_numbers?fields=id,display_phone_number,verified_name");
+        acct.numbers = (n.data || []).map((x) => ({ id: x.id, number: x.display_phone_number, name: x.verified_name }));
+        if (acct.numbers.some((x) => x.id === out.phoneId)) { phoneFound = true; acct.usesThisPhone = true; }
+      } catch (e) { acct.numbersError = e.message; }
+      try {
+        const t = await graphGet("/" + w + "/message_templates?fields=name,language,status,category&limit=100");
+        acct.templates = (t.data || []).map((x) => ({ name: x.name, language: x.language, status: x.status, category: x.category }));
+      } catch (e) { acct.templatesError = e.message; }
+      out.accounts.push(acct);
+    }
+    if (!wabas.length) out.problems.push("The key can't see any WhatsApp account. When making the key, give the system user Full control of the WhatsApp account and tick whatsapp_business_messaging and whatsapp_business_management.");
+    else if (!phoneFound) out.problems.push("WHATSAPP_PHONE_ID doesn't match any phone number the key can see. Copy the Phone number ID again from the WhatsApp API Setup page.");
+    const home = out.accounts.find((a) => a.usesThisPhone);
+    if (home) {
+      const same = home.templates.filter((t) => t.name === out.template);
+      if (!same.length) {
+        const elsewhere = out.accounts.some((a) => !a.usesThisPhone && a.templates.some((t) => t.name === out.template));
+        out.problems.push(elsewhere
+          ? "The template " + out.template + " is in a different WhatsApp account from the sending number. Make it in the same account as the number."
+          : "There's no template called " + out.template + " in the sending number's WhatsApp account. Check WHATSAPP_TEMPLATE for typos.");
+      } else {
+        const match = same.find((t) => t.language === out.language);
+        if (!match) out.problems.push("The template " + out.template + " exists in " + same.map((t) => t.language).join(", ") + ", but WHATSAPP_LANG is " + out.language + ". (The site now picks the right one by itself.)");
+        const live = same.find((t) => t.status === "APPROVED");
+        if (!live) out.problems.push("The template " + out.template + " isn't approved yet (status: " + same.map((t) => t.status).join(", ") + ").");
+        if (same.some((t) => t.category === "MARKETING")) out.problems.push("Meta filed " + out.template + " as Marketing. Meta doesn't deliver marketing messages to US numbers, so it may never arrive. A Utility template fixes that.");
+      }
+    }
+    return out;
+  }
+
+  // If the template exists in a different language than WHATSAPP_LANG, use that language.
+  let langFix = null;
+  async function findLanguage(name) {
+    try {
+      const d = await diagnose();
+      const home = d.accounts.find((a) => a.usesThisPhone);
+      const t = home && home.templates.find((x) => x.name === name && x.status === "APPROVED");
+      return t ? t.language : null;
+    } catch (e) { return null; }
+  }
+
+  async function sendTemplate(phone, name, summary, link, retried) {
+    const lang = langFix || process.env.WHATSAPP_LANG || "en_US";
     const r = await fetch((process.env.WHATSAPP_API_BASE || "https://graph.facebook.com") + "/" + API_VERSION + "/" + encodeURIComponent(process.env.WHATSAPP_PHONE_ID) + "/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.WHATSAPP_TOKEN },
@@ -207,6 +285,10 @@ module.exports = function (pool, auth, wrap) {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
+      if (j.error && j.error.code === 132001 && !retried) {
+        const l = await findLanguage(process.env.WHATSAPP_TEMPLATE || "horanimals_update");
+        if (l && l !== lang) { langFix = l; return sendTemplate(phone, name, summary, link, true); }
+      }
       const msg = (j.error && (j.error.error_user_msg || j.error.message)) || ("WhatsApp said no (" + r.status + ")");
       throw new Error(msg);
     }
@@ -320,6 +402,13 @@ module.exports = function (pool, auth, wrap) {
       return res.status(502).json({ error: "WhatsApp didn't send it: " + e.message });
     }
     res.json({ ok: true });
+  }));
+
+  // Admin: what the WhatsApp key can see, and what looks wrong.
+  router.get("/check", auth, wrap(async (req, res) => {
+    if (!req.user.is_admin) return res.status(403).json({ error: "Only the site admin can do that." });
+    if (!configured()) return res.status(400).json({ error: "WhatsApp isn't connected to the site yet." });
+    res.json(await diagnose());
   }));
 
   // Admin: send what's waiting right now instead of after the quiet spell.
