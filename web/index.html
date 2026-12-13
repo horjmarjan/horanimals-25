@@ -271,6 +271,9 @@ table.score tr.divider td{background:var(--paper);text-align:left;font-size:11px
 li > .hm-note{list-style:none}
 .wa-note{margin:0;font-size:14.5px;line-height:1.5;color:var(--ink-2)}
 .wa-share{text-decoration:none}
+.wa-check p{margin:6px 0 0;font-size:14px;line-height:1.45}
+.wa-bad{color:var(--clay)}
+.wa-good{color:var(--pine)}
 .wa-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .wa-row input[type=tel]{width:100%;max-width:170px;min-width:0;box-sizing:border-box}
 .wa-on{font-size:14px;color:var(--ink-2);display:flex;align-items:center;gap:4px;text-transform:none;letter-spacing:0}
@@ -3590,6 +3593,24 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
             el("div", { class: "fam-acts" }, [test, save])
           ]));
         });
+        if (state.user && state.user.isAdmin && j.ready) {
+          var report = el("div", { class: "wa-check" });
+          extra.appendChild(el("button", { class: "btn sm", type: "button", text: "Check WhatsApp setup", onclick: function (ev) {
+            ev.preventDefault(); msg.textContent = ""; report.textContent = "Checking\u2026";
+            api("GET", "/api/notify/check").then(function (c) {
+              report.textContent = "";
+              report.appendChild(el("p", { class: "count", text: "Site is set to use template \u201c" + c.template + "\u201d in language " + c.language + "." }));
+              if (c.problems.length) c.problems.forEach(function (t) { report.appendChild(el("p", { class: "wa-bad", text: "\u26a0\ufe0f " + t })); });
+              else report.appendChild(el("p", { class: "wa-good", text: "\u2705 Everything matches. If a test still doesn't arrive, check the number is added as a recipient in Meta." }));
+              c.accounts.forEach(function (a) {
+                report.appendChild(el("p", { class: "count", text: "WhatsApp account " + a.id + (a.usesThisPhone ? " (sending number is here)" : "") + ": numbers " +
+                  (a.numbers.map(function (n) { return n.number; }).join(", ") || "none") + "; templates " +
+                  (a.templates.map(function (t) { return t.name + " [" + t.language + ", " + t.category + ", " + t.status + "]"; }).join(", ") || "none") }));
+              });
+            }).catch(function (e) { report.textContent = ""; msg.textContent = e.message; });
+          } }));
+          extra.appendChild(report);
+        }
         if (j.problem) extra.appendChild(el("p", { class: "count", text: "Last problem (" + new Date(j.problem.at).toLocaleString() + "): " + j.problem.text }));
         if (state.user && state.user.isAdmin && j.ready && j.pending) {
           extra.appendChild(el("button", { class: "btn sm", type: "button", text: "Send the " + j.pending + " waiting update" + (j.pending === 1 ? "" : "s") + " now", onclick: function (ev) {
