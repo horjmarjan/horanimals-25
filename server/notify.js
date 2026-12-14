@@ -16,6 +16,7 @@
 //   WHATSAPP_PHONE_ID   the "Phone number ID" of the sending number (not the phone number itself)
 //   WHATSAPP_TEMPLATE   template name (default horanimals_update)
 //   WHATSAPP_LANG       template language code (default en_US)
+//   WHATSAPP_WABA_ID    optional: the WhatsApp Business Account ID, if the check can't find it
 //   SITE_URL            the website's address (optional; learned from the browser otherwise)
 //
 // Nothing here changes picks or votes. It only reads them and keeps its own two tables.
@@ -201,19 +202,44 @@ module.exports = function (pool, auth, wrap) {
       phoneId: process.env.WHATSAPP_PHONE_ID || "",
       accounts: [], problems: []
     };
-    const token = process.env.WHATSAPP_TOKEN;
+    const token = process.env.WHATSAPP_TOKEN || "";
     let wabas = [];
+    let scopeNames = [];
+    const add = (id) => { id = String(id || "").trim(); if (id && !wabas.includes(id)) wabas.push(id); };
+    // An account ID typed into Railway always wins (WhatsApp Business Account ID from the API Setup page).
+    String(process.env.WHATSAPP_WABA_ID || "").split(/[,\s]+/).forEach(add);
     try {
       const d = await graphGet("/debug_token?input_token=" + encodeURIComponent(token));
-      const scopes = (d.data && d.data.granular_scopes) || [];
+      const data = d.data || {};
+      const scopes = data.granular_scopes || [];
+      scopeNames = (data.scopes || scopes.map((sc) => sc.scope)).filter(Boolean);
       for (const sc of scopes) {
-        if (/whatsapp_business/.test(sc.scope)) for (const id of sc.target_ids || []) if (!wabas.includes(id)) wabas.push(id);
+        if (/whatsapp_business/.test(sc.scope)) for (const id of sc.target_ids || []) add(id);
       }
-      if (d.data && d.data.is_valid === false) out.problems.push("The WhatsApp key isn't valid any more. Make a new one.");
-      if (d.data && d.data.expires_at) out.keyExpires = d.data.expires_at ? new Date(d.data.expires_at * 1000).toISOString() : null;
+      out.key = {
+        ends: token.slice(-4),
+        made: data.issued_at ? new Date(data.issued_at * 1000).toISOString() : null,
+        expires: data.expires_at ? new Date(data.expires_at * 1000).toISOString() : null,
+        type: data.type || null,
+        scopes: scopeNames
+      };
+      if (data.is_valid === false) out.problems.push("The WhatsApp key isn't valid any more. Make a new one.");
     } catch (e) {
       out.problems.push("Couldn't check the WhatsApp key: " + e.message);
     }
+    // Some keys cover "all accounts" without naming them. Then ask Meta which businesses the key can see.
+    if (!wabas.length) {
+      try {
+        const b = await graphGet("/me/businesses?fields=id&limit=25");
+        for (const biz of b.data || []) {
+          for (const edge of ["owned_whatsapp_business_accounts", "client_whatsapp_business_accounts"]) {
+            try { const w = await graphGet("/" + biz.id + "/" + edge + "?fields=id&limit=25"); (w.data || []).forEach((x) => add(x.id)); } catch (e) { /* not allowed; skip */ }
+          }
+        }
+      } catch (e) { /* key can't list businesses; skip */ }
+    }
+    const missing = ["whatsapp_business_messaging", "whatsapp_business_management"].filter((n) => scopeNames.length && !scopeNames.includes(n));
+    if (missing.length) out.problems.push("The key is missing the permission " + missing.join(" and ") + ". Make a new key with both boxes ticked.");
     let phoneFound = false;
     for (const w of wabas) {
       const acct = { id: w, numbers: [], templates: [] };
@@ -228,7 +254,7 @@ module.exports = function (pool, auth, wrap) {
       } catch (e) { acct.templatesError = e.message; }
       out.accounts.push(acct);
     }
-    if (!wabas.length) out.problems.push("The key can't see any WhatsApp account. When making the key, give the system user Full control of the WhatsApp account and tick whatsapp_business_messaging and whatsapp_business_management.");
+    if (!wabas.length) out.problems.push("The key can't see any WhatsApp account. When making the key, give the system user Full control of the WhatsApp account and tick whatsapp_business_messaging and whatsapp_business_management. Or add a Railway variable WHATSAPP_WABA_ID with the \"WhatsApp Business Account ID\" from Meta's API Setup page.");
     else if (!phoneFound) out.problems.push("WHATSAPP_PHONE_ID doesn't match any phone number the key can see. Copy the Phone number ID again from the WhatsApp API Setup page.");
     const home = out.accounts.find((a) => a.usesThisPhone);
     if (home) {
