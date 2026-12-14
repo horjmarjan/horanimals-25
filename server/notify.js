@@ -16,6 +16,7 @@
 //   WHATSAPP_PHONE_ID   the "Phone number ID" of the sending number (not the phone number itself)
 //   WHATSAPP_TEMPLATE   template name (default horanimals_update)
 //   WHATSAPP_LANG       template language code (default en_US)
+//   WHATSAPP_WABA_ID    optional: the WhatsApp Business Account ID, if the check can't find it
 //   SITE_URL            the website's address (optional; learned from the browser otherwise)
 //
 // Nothing here changes picks or votes. It only reads them and keeps its own two tables.
@@ -23,9 +24,17 @@
 
 const express = require("express");
 
+// Railway variable, also accepted in lower case (whatsapp_lang works like WHATSAPP_LANG).
+function envv(name) {
+  const v = process.env[name] || process.env[name.toLowerCase()];
+  // Pasted values sometimes carry spaces or quotes around them.
+  const t = v ? String(v).trim().replace(/^["']+|["']+$/g, "").trim() : "";
+  return t || undefined;
+}
+
 const QUIET_MS = 10 * 60 * 1000;
 const MAX_WAIT_MS = 30 * 60 * 1000;
-const API_VERSION = process.env.WHATSAPP_API_VERSION || "v25.0";
+const API_VERSION = envv("WHATSAPP_API_VERSION") || "v25.0";
 
 function slug(s) {
   return String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -45,12 +54,12 @@ function normalPhone(s) {
 }
 
 function configured() {
-  return !!(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID);
+  return !!(envv("WHATSAPP_TOKEN") && envv("WHATSAPP_PHONE_ID"));
 }
 
 module.exports = function (pool, auth, wrap) {
   const router = express.Router();
-  let siteUrl = (process.env.SITE_URL || "").replace(/\/+$/, "");
+  let siteUrl = (envv("SITE_URL") || "").replace(/\/+$/, "");
   let flushing = false;
 
   async function setup() {
@@ -79,7 +88,7 @@ module.exports = function (pool, auth, wrap) {
 
   // Remember the website's address from the browser, so links in messages point at it.
   async function learnSite(req) {
-    if (process.env.SITE_URL) return;
+    if (envv("SITE_URL")) return;
     const o = String(req.get("origin") || "").replace(/\/+$/, "");
     if (!/^https:\/\/[a-z0-9.-]+$/i.test(o) || o === siteUrl) return;
     siteUrl = o;
@@ -183,10 +192,10 @@ module.exports = function (pool, auth, wrap) {
   /* ---------------------------- sending ---------------------------- */
 
   function graphBase() {
-    return (process.env.WHATSAPP_API_BASE || "https://graph.facebook.com") + "/" + API_VERSION;
+    return (envv("WHATSAPP_API_BASE") || "https://graph.facebook.com") + "/" + API_VERSION;
   }
   async function graphGet(path) {
-    const r = await fetch(graphBase() + path, { headers: { Authorization: "Bearer " + process.env.WHATSAPP_TOKEN } });
+    const r = await fetch(graphBase() + path, { headers: { Authorization: "Bearer " + envv("WHATSAPP_TOKEN") } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error((j.error && (j.error.error_user_msg || j.error.message)) || ("Meta said no (" + r.status + ")"));
     return j;
@@ -196,24 +205,49 @@ module.exports = function (pool, auth, wrap) {
   // and their message templates. Used by the admin "Check setup" button.
   async function diagnose() {
     const out = {
-      template: process.env.WHATSAPP_TEMPLATE || "horanimals_update",
-      language: process.env.WHATSAPP_LANG || "en_US",
-      phoneId: process.env.WHATSAPP_PHONE_ID || "",
+      template: envv("WHATSAPP_TEMPLATE") || "horanimals_update",
+      language: envv("WHATSAPP_LANG") || "en_US",
+      phoneId: envv("WHATSAPP_PHONE_ID") || "",
       accounts: [], problems: []
     };
-    const token = process.env.WHATSAPP_TOKEN;
+    const token = envv("WHATSAPP_TOKEN") || "";
     let wabas = [];
+    let scopeNames = [];
+    const add = (id) => { id = String(id || "").trim(); if (id && !wabas.includes(id)) wabas.push(id); };
+    // An account ID typed into Railway always wins (WhatsApp Business Account ID from the API Setup page).
+    String(envv("WHATSAPP_WABA_ID") || "").split(/[,\s]+/).forEach(add);
     try {
       const d = await graphGet("/debug_token?input_token=" + encodeURIComponent(token));
-      const scopes = (d.data && d.data.granular_scopes) || [];
+      const data = d.data || {};
+      const scopes = data.granular_scopes || [];
+      scopeNames = (data.scopes || scopes.map((sc) => sc.scope)).filter(Boolean);
       for (const sc of scopes) {
-        if (/whatsapp_business/.test(sc.scope)) for (const id of sc.target_ids || []) if (!wabas.includes(id)) wabas.push(id);
+        if (/whatsapp_business/.test(sc.scope)) for (const id of sc.target_ids || []) add(id);
       }
-      if (d.data && d.data.is_valid === false) out.problems.push("The WhatsApp key isn't valid any more. Make a new one.");
-      if (d.data && d.data.expires_at) out.keyExpires = d.data.expires_at ? new Date(d.data.expires_at * 1000).toISOString() : null;
+      out.key = {
+        ends: token.slice(-4),
+        made: data.issued_at ? new Date(data.issued_at * 1000).toISOString() : null,
+        expires: data.expires_at ? new Date(data.expires_at * 1000).toISOString() : null,
+        type: data.type || null,
+        scopes: scopeNames
+      };
+      if (data.is_valid === false) out.problems.push("The WhatsApp key isn't valid any more. Make a new one.");
     } catch (e) {
       out.problems.push("Couldn't check the WhatsApp key: " + e.message);
     }
+    // Some keys cover "all accounts" without naming them. Then ask Meta which businesses the key can see.
+    if (!wabas.length) {
+      try {
+        const b = await graphGet("/me/businesses?fields=id&limit=25");
+        for (const biz of b.data || []) {
+          for (const edge of ["owned_whatsapp_business_accounts", "client_whatsapp_business_accounts"]) {
+            try { const w = await graphGet("/" + biz.id + "/" + edge + "?fields=id&limit=25"); (w.data || []).forEach((x) => add(x.id)); } catch (e) { /* not allowed; skip */ }
+          }
+        }
+      } catch (e) { /* key can't list businesses; skip */ }
+    }
+    const missing = ["whatsapp_business_messaging", "whatsapp_business_management"].filter((n) => scopeNames.length && !scopeNames.includes(n));
+    if (missing.length) out.problems.push("The key is missing the permission " + missing.join(" and ") + ". Make a new key with both boxes ticked.");
     let phoneFound = false;
     for (const w of wabas) {
       const acct = { id: w, numbers: [], templates: [] };
@@ -228,7 +262,7 @@ module.exports = function (pool, auth, wrap) {
       } catch (e) { acct.templatesError = e.message; }
       out.accounts.push(acct);
     }
-    if (!wabas.length) out.problems.push("The key can't see any WhatsApp account. When making the key, give the system user Full control of the WhatsApp account and tick whatsapp_business_messaging and whatsapp_business_management.");
+    if (!wabas.length) out.problems.push("The key can't see any WhatsApp account. When making the key, give the system user Full control of the WhatsApp account and tick whatsapp_business_messaging and whatsapp_business_management. Or add a Railway variable WHATSAPP_WABA_ID with the \"WhatsApp Business Account ID\" from Meta's API Setup page.");
     else if (!phoneFound) out.problems.push("WHATSAPP_PHONE_ID doesn't match any phone number the key can see. Copy the Phone number ID again from the WhatsApp API Setup page.");
     const home = out.accounts.find((a) => a.usesThisPhone);
     if (home) {
@@ -261,16 +295,16 @@ module.exports = function (pool, auth, wrap) {
   }
 
   async function sendTemplate(phone, name, summary, link, retried) {
-    const lang = langFix || process.env.WHATSAPP_LANG || "en_US";
-    const r = await fetch((process.env.WHATSAPP_API_BASE || "https://graph.facebook.com") + "/" + API_VERSION + "/" + encodeURIComponent(process.env.WHATSAPP_PHONE_ID) + "/messages", {
+    const lang = langFix || envv("WHATSAPP_LANG") || "en_US";
+    const r = await fetch((envv("WHATSAPP_API_BASE") || "https://graph.facebook.com") + "/" + API_VERSION + "/" + encodeURIComponent(envv("WHATSAPP_PHONE_ID")) + "/messages", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.WHATSAPP_TOKEN },
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + envv("WHATSAPP_TOKEN") },
       body: JSON.stringify({
         messaging_product: "whatsapp",
         to: phone,
         type: "template",
         template: {
-          name: process.env.WHATSAPP_TEMPLATE || "horanimals_update",
+          name: envv("WHATSAPP_TEMPLATE") || "horanimals_update",
           language: { code: lang },
           components: [{
             type: "body",
@@ -286,7 +320,7 @@ module.exports = function (pool, auth, wrap) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       if (j.error && j.error.code === 132001 && !retried) {
-        const l = await findLanguage(process.env.WHATSAPP_TEMPLATE || "horanimals_update");
+        const l = await findLanguage(envv("WHATSAPP_TEMPLATE") || "horanimals_update");
         if (l && l !== lang) { langFix = l; return sendTemplate(phone, name, summary, link, true); }
       }
       const msg = (j.error && (j.error.error_user_msg || j.error.message)) || ("WhatsApp said no (" + r.status + ")");

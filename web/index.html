@@ -3600,6 +3600,10 @@ input[type=password]{font:inherit;color:var(--ink);background:var(--paper);borde
             api("GET", "/api/notify/check").then(function (c) {
               report.textContent = "";
               report.appendChild(el("p", { class: "count", text: "Site is set to use template \u201c" + c.template + "\u201d in language " + c.language + "." }));
+              if (c.key) report.appendChild(el("p", { class: "count", text: "Key in use ends in \u2026" + c.key.ends +
+                (c.key.made ? ", made " + new Date(c.key.made).toLocaleString() : "") +
+                (c.key.expires ? ", expires " + new Date(c.key.expires).toLocaleString() : ", never expires") +
+                (c.key.scopes && c.key.scopes.length ? ". Permissions: " + c.key.scopes.join(", ") : "") + "." }));
               if (c.problems.length) c.problems.forEach(function (t) { report.appendChild(el("p", { class: "wa-bad", text: "\u26a0\ufe0f " + t })); });
               else report.appendChild(el("p", { class: "wa-good", text: "\u2705 Everything matches. If a test still doesn't arrive, check the number is added as a recipient in Meta." }));
               c.accounts.forEach(function (a) {
