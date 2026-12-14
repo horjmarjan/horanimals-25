@@ -24,9 +24,17 @@
 
 const express = require("express");
 
+// Railway variable, also accepted in lower case (whatsapp_lang works like WHATSAPP_LANG).
+function envv(name) {
+  const v = process.env[name] || process.env[name.toLowerCase()];
+  // Pasted values sometimes carry spaces or quotes around them.
+  const t = v ? String(v).trim().replace(/^["']+|["']+$/g, "").trim() : "";
+  return t || undefined;
+}
+
 const QUIET_MS = 10 * 60 * 1000;
 const MAX_WAIT_MS = 30 * 60 * 1000;
-const API_VERSION = process.env.WHATSAPP_API_VERSION || "v25.0";
+const API_VERSION = envv("WHATSAPP_API_VERSION") || "v25.0";
 
 function slug(s) {
   return String(s || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -46,12 +54,12 @@ function normalPhone(s) {
 }
 
 function configured() {
-  return !!(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_ID);
+  return !!(envv("WHATSAPP_TOKEN") && envv("WHATSAPP_PHONE_ID"));
 }
 
 module.exports = function (pool, auth, wrap) {
   const router = express.Router();
-  let siteUrl = (process.env.SITE_URL || "").replace(/\/+$/, "");
+  let siteUrl = (envv("SITE_URL") || "").replace(/\/+$/, "");
   let flushing = false;
 
   async function setup() {
@@ -80,7 +88,7 @@ module.exports = function (pool, auth, wrap) {
 
   // Remember the website's address from the browser, so links in messages point at it.
   async function learnSite(req) {
-    if (process.env.SITE_URL) return;
+    if (envv("SITE_URL")) return;
     const o = String(req.get("origin") || "").replace(/\/+$/, "");
     if (!/^https:\/\/[a-z0-9.-]+$/i.test(o) || o === siteUrl) return;
     siteUrl = o;
@@ -184,10 +192,10 @@ module.exports = function (pool, auth, wrap) {
   /* ---------------------------- sending ---------------------------- */
 
   function graphBase() {
-    return (process.env.WHATSAPP_API_BASE || "https://graph.facebook.com") + "/" + API_VERSION;
+    return (envv("WHATSAPP_API_BASE") || "https://graph.facebook.com") + "/" + API_VERSION;
   }
   async function graphGet(path) {
-    const r = await fetch(graphBase() + path, { headers: { Authorization: "Bearer " + process.env.WHATSAPP_TOKEN } });
+    const r = await fetch(graphBase() + path, { headers: { Authorization: "Bearer " + envv("WHATSAPP_TOKEN") } });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error((j.error && (j.error.error_user_msg || j.error.message)) || ("Meta said no (" + r.status + ")"));
     return j;
@@ -197,17 +205,17 @@ module.exports = function (pool, auth, wrap) {
   // and their message templates. Used by the admin "Check setup" button.
   async function diagnose() {
     const out = {
-      template: process.env.WHATSAPP_TEMPLATE || "horanimals_update",
-      language: process.env.WHATSAPP_LANG || "en_US",
-      phoneId: process.env.WHATSAPP_PHONE_ID || "",
+      template: envv("WHATSAPP_TEMPLATE") || "horanimals_update",
+      language: envv("WHATSAPP_LANG") || "en_US",
+      phoneId: envv("WHATSAPP_PHONE_ID") || "",
       accounts: [], problems: []
     };
-    const token = process.env.WHATSAPP_TOKEN || "";
+    const token = envv("WHATSAPP_TOKEN") || "";
     let wabas = [];
     let scopeNames = [];
     const add = (id) => { id = String(id || "").trim(); if (id && !wabas.includes(id)) wabas.push(id); };
     // An account ID typed into Railway always wins (WhatsApp Business Account ID from the API Setup page).
-    String(process.env.WHATSAPP_WABA_ID || "").split(/[,\s]+/).forEach(add);
+    String(envv("WHATSAPP_WABA_ID") || "").split(/[,\s]+/).forEach(add);
     try {
       const d = await graphGet("/debug_token?input_token=" + encodeURIComponent(token));
       const data = d.data || {};
@@ -287,16 +295,16 @@ module.exports = function (pool, auth, wrap) {
   }
 
   async function sendTemplate(phone, name, summary, link, retried) {
-    const lang = langFix || process.env.WHATSAPP_LANG || "en_US";
-    const r = await fetch((process.env.WHATSAPP_API_BASE || "https://graph.facebook.com") + "/" + API_VERSION + "/" + encodeURIComponent(process.env.WHATSAPP_PHONE_ID) + "/messages", {
+    const lang = langFix || envv("WHATSAPP_LANG") || "en_US";
+    const r = await fetch((envv("WHATSAPP_API_BASE") || "https://graph.facebook.com") + "/" + API_VERSION + "/" + encodeURIComponent(envv("WHATSAPP_PHONE_ID")) + "/messages", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.WHATSAPP_TOKEN },
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + envv("WHATSAPP_TOKEN") },
       body: JSON.stringify({
         messaging_product: "whatsapp",
         to: phone,
         type: "template",
         template: {
-          name: process.env.WHATSAPP_TEMPLATE || "horanimals_update",
+          name: envv("WHATSAPP_TEMPLATE") || "horanimals_update",
           language: { code: lang },
           components: [{
             type: "body",
@@ -312,7 +320,7 @@ module.exports = function (pool, auth, wrap) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok) {
       if (j.error && j.error.code === 132001 && !retried) {
-        const l = await findLanguage(process.env.WHATSAPP_TEMPLATE || "horanimals_update");
+        const l = await findLanguage(envv("WHATSAPP_TEMPLATE") || "horanimals_update");
         if (l && l !== lang) { langFix = l; return sendTemplate(phone, name, summary, link, true); }
       }
       const msg = (j.error && (j.error.error_user_msg || j.error.message)) || ("WhatsApp said no (" + r.status + ")");
